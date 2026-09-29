@@ -461,6 +461,11 @@ const HEALTH_CHECK_TRIES = 5;
 const HEALTH_CHECK_INTERVAL_MS = 3000;
 const WAIT_FOR_PORT_TIMEOUT_MS = 15000;
 
+/** How many journal lines to copy into the deploy log when a post-activate stage fails. Enough to
+ * cover a crash-looping unit's last few boot attempts (a Nest/Next stack trace plus systemd's
+ * `Main process exited` lines run ~15 lines per attempt) without burying the deploy log. */
+const FAILURE_JOURNAL_LINES = 60;
+
 function defaultWaitForPort(port: number, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   return new Promise((resolve) => {
@@ -571,6 +576,40 @@ async function runHealthCheck(deps: PipelineDeps, project: ProjectRow, signal: A
   }
 
   return true; // php/static without a health check path: nothing to check
+}
+
+/**
+ * Copies the tail of the project's app-unit journal into the deploy log, so the reason a release
+ * failed to come up is visible in the deployment view instead of only via `journalctl` on the host.
+ *
+ * Why this exists: the health check can only report *that* the port never opened. When the cause is
+ * the app exiting on boot — a missing env var, a bad migration, a port clash — systemd's restart
+ * loop swallows the stack trace into the journal and the deploy log showed a bare
+ * `ERROR: health check failed`, which is not enough to act on.
+ *
+ * Only node-like projects have a `shipway-app-<slug>.service` unit (see `provisioner.writeAppUnit`),
+ * so php/static projects are skipped. Never throws: this runs on a path that is *already* failing,
+ * and losing the diagnostics must not also cost the rollback below it.
+ */
+async function logFailureJournal(deps: PipelineDeps, logger: DeployLogger, project: ProjectRow): Promise<void> {
+  if (!isNodeLike(project.type)) {
+    return;
+  }
+
+  try {
+    const unit = unitNames.app(project.slug);
+    const tail = await deps.sysops.journalTail(unit, FAILURE_JOURNAL_LINES);
+    const lines = tail.split('\n').filter((l) => l.trim() !== '');
+    if (lines.length === 0) {
+      return;
+    }
+    logger.section(`journal (${unit}, last ${String(lines.length)} lines)`);
+    for (const line of lines) {
+      logger.line(line);
+    }
+  } catch (err) {
+    logger.line(`could not read unit journal: ${errMessage(err)}`);
+  }
 }
 
 /** Keeps the 5 newest release directories, deleting the rest — never the one `current` points at. */
@@ -743,6 +782,12 @@ async function handlePostActivateFailure(
 ): Promise<'failed' | 'canceled'> {
   const message = errMessage(err);
   logger.line(`ERROR: ${message}`);
+
+  // Before the rollback below, which restarts the unit and pushes the failing release's own boot
+  // output out of the tail — the journal here must still be the one that just failed.
+  if (!canceled) {
+    await logFailureJournal(deps, logger, project);
+  }
 
   let rolledBack = false;
   if (previousReleasePath) {

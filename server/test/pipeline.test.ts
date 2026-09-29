@@ -271,6 +271,25 @@ class FailingUnitActionSysOps extends DevSysOps {
   }
 }
 
+/** Serves canned `journalTail` output (or throws), so the failure-diagnostics path can be exercised
+ * without a real journal. `DevSysOps.journalTail` otherwise returns `''`. */
+class JournalSysOps extends DevSysOps {
+  constructor(
+    root: string,
+    private readonly output: string | Error,
+  ) {
+    super(root);
+  }
+
+  override async journalTail(unit: string, lines: number): Promise<string> {
+    this.calls.push(`journalTail ${unit} ${lines}`);
+    if (this.output instanceof Error) {
+      throw this.output;
+    }
+    return this.output;
+  }
+}
+
 /**
  * Simulates a *genuine* restart failure (a broken unit in the new release — nothing to do with
  * cancellation) that happens to coincide with a user clicking Cancel at that exact moment: the
@@ -735,6 +754,102 @@ describe('runDeploy — node health-check failure', () => {
     // the health check failure rolled the release back — the caller (app.ts's notify wiring) needs
     // this to emit `deploy_rolled_back` instead of `deploy_failed`.
     expect(notifications[0]?.rolledBack).toBe(true);
+  });
+});
+
+describe('runDeploy — failure diagnostics from the unit journal', () => {
+  const crashLog = [
+    'Sep 24 09:18:30 host bash[1]: Error: WHATSAPP_PROVIDER must be configured in production.',
+    'Sep 24 09:18:30 host systemd[1]: shipway-app-api.service: Main process exited, code=exited, status=1/FAILURE',
+    '',
+    'Sep 24 09:18:33 host systemd[1]: shipway-app-api.service: Scheduled restart job, restart counter is at 1.',
+  ].join('\n');
+
+  async function runFailingNodeDeploy(output: string | Error): Promise<{ lines: string[]; result: string; sysops: DevSysOps }> {
+    const fixtureDir = tmpDir('shipway-pipeline-fixture');
+    await makeFixtureRepo(fixtureDir, '<h1>v1</h1>\n');
+    const { cfg, db, sysops, logger, deps } = makeHarness({
+      fetchHttp: () => Promise.resolve({ status: 500 }),
+      sysopsFactory: (c) => new JournalSysOps(sysopsRoot(c), output),
+    });
+
+    const lines: string[] = [];
+    logger.on('line', (l: string) => lines.push(l));
+
+    const projectId = insertProject(db, { slug: 'api', type: 'node', nodeVersion: '22', port: 3099, healthCheckPath: '/health' });
+    db.update(projects).set({ repo: fileUrl(fixtureDir) }).where(eq(projects.id, projectId)).run();
+
+    const prevReleaseDir = path.join(cfg.appsDir, 'api', 'releases', 'prev-release');
+    fs.mkdirSync(prevReleaseDir, { recursive: true });
+    fs.mkdirSync(path.dirname(currentPath(cfg, 'api')), { recursive: true });
+    fs.symlinkSync(prevReleaseDir, currentPath(cfg, 'api'));
+
+    const deploymentId = insertDeployment(db, { projectId, trigger: 'push' });
+    const result = await runDeploy(deps, deploymentId, logger, new AbortController().signal);
+    return { lines, result, sysops };
+  }
+
+  it('copies the app unit journal into the deploy log, so the crash reason is visible without journalctl', async () => {
+    const { lines, result } = await runFailingNodeDeploy(crashLog);
+
+    expect(result).toBe('failed');
+    const text = lines.join('\n');
+    // The health check can only say the port never opened; the actual cause comes from the journal.
+    expect(text).toContain('ERROR: health check failed');
+    expect(text).toContain('==> journal (shipway-app-api.service, last 3 lines)'); // blank line dropped
+    expect(text).toContain('Error: WHATSAPP_PROVIDER must be configured in production.');
+    expect(text).toContain('Main process exited, code=exited, status=1/FAILURE');
+  });
+
+  it('tails the journal before the rollback, which would otherwise restart the unit past the crash', async () => {
+    const { lines } = await runFailingNodeDeploy(crashLog);
+
+    const journalAt = lines.findIndex((l) => l.includes('==> journal ('));
+    const rollbackAt = lines.findIndex((l) => l.includes('==> rollback'));
+    expect(journalAt).toBeGreaterThan(-1);
+    expect(rollbackAt).toBeGreaterThan(-1);
+    expect(journalAt).toBeLessThan(rollbackAt);
+  });
+
+  it('still rolls back and reports failed when the journal cannot be read', async () => {
+    const { lines, result } = await runFailingNodeDeploy(new Error('journalctl: permission denied'));
+
+    // Losing the diagnostics must not also cost the rollback.
+    expect(result).toBe('failed');
+    const text = lines.join('\n');
+    expect(text).toContain('could not read unit journal: journalctl: permission denied');
+    expect(text).toContain('rolled back to previous release');
+  });
+
+  it('writes no journal section when the unit produced no output', async () => {
+    const { lines, result } = await runFailingNodeDeploy('');
+
+    expect(result).toBe('failed');
+    expect(lines.some((l) => l.includes('==> journal ('))).toBe(false);
+    expect(lines.some((l) => l.includes('rolled back to previous release'))).toBe(true);
+  });
+
+  it('skips the journal for php projects, which have no shipway-app unit', async () => {
+    const fixtureDir = tmpDir('shipway-pipeline-fixture');
+    await makeFixtureRepo(fixtureDir, '<h1>v1</h1>\n');
+    const { cfg, db, sysops, logger, deps } = makeHarness({
+      fetchHttp: () => Promise.resolve({ status: 500 }),
+      sysopsFactory: (c) => new JournalSysOps(sysopsRoot(c), crashLog),
+    });
+
+    const projectId = insertProject(db, { slug: 'blog', type: 'php', phpVersion: '8.3', healthCheckPath: '/health' });
+    db.update(projects).set({ repo: fileUrl(fixtureDir) }).where(eq(projects.id, projectId)).run();
+
+    const prevReleaseDir = path.join(cfg.appsDir, 'blog', 'releases', 'prev-release');
+    fs.mkdirSync(prevReleaseDir, { recursive: true });
+    fs.mkdirSync(path.dirname(currentPath(cfg, 'blog')), { recursive: true });
+    fs.symlinkSync(prevReleaseDir, currentPath(cfg, 'blog'));
+
+    const deploymentId = insertDeployment(db, { projectId, trigger: 'push' });
+    const result = await runDeploy(deps, deploymentId, logger, new AbortController().signal);
+
+    expect(result).toBe('failed');
+    expect(sysops.calls.some((c) => c.startsWith('journalTail'))).toBe(false);
   });
 });
 
