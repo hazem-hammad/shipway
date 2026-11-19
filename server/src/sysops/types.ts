@@ -89,6 +89,7 @@ export function assertUnitPattern(pattern: string): void {
  */
 export const SYSTEM_UNITS = [
   'nginx',
+  'php7.4-fpm',
   'php8.1-fpm',
   'php8.2-fpm',
   'php8.3-fpm',

@@ -218,7 +218,7 @@ function publicDirError(value: string): string | null {
   return null;
 }
 
-const PHP_VERSIONS = ['8.1', '8.2', '8.3', '8.4'];
+const PHP_VERSIONS = ['7.4', '8.1', '8.2', '8.3', '8.4'];
 const NODE_VERSIONS = ['18', '20', '22'];
 
 // ---------------------------------------------------------------------------

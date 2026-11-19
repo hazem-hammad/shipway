@@ -71,7 +71,7 @@ export function assertPublicDir(value: string): void {
   }
 }
 
-const PHP_VERSION_RE = /^8\.[0-9]+$/;
+const PHP_VERSION_RE = /^(7\.4|8\.[0-9]+)$/;
 
 function assertPhpVersion(version: string | undefined): asserts version is string {
   if (version === undefined || !PHP_VERSION_RE.test(version)) {

@@ -33,7 +33,7 @@ import { slugify, SLUG_RE } from '../../lib/slug';
 import { projectHost } from '../../../../server/src/lib/domain.js';
 import { IDENTIFIER_RE, isReservedDbName } from '../../../../server/src/services/dbconn.js';
 
-const PHP_VERSIONS = ['8.1', '8.2', '8.3', '8.4'];
+const PHP_VERSIONS = ['7.4', '8.1', '8.2', '8.3', '8.4'];
 const NODE_VERSIONS = ['18', '20', '22'];
 const DEFAULT_PHP_VERSION = '8.3';
 const DEFAULT_NODE_VERSION = '22';

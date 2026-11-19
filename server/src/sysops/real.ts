@@ -3,7 +3,7 @@ import { AbortedError } from '../lib/aborted-error.js';
 import { assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
 import type { SysOps, UnitAction, UnitStatus } from './types.js';
 
-const PHP_VERSION_RE = /^8\.[0-9]+$/;
+const PHP_VERSION_RE = /^(7\.4|8\.[0-9]+)$/;
 const MIN_JOURNAL_LINES = 1;
 const MAX_JOURNAL_LINES = 1000;
 

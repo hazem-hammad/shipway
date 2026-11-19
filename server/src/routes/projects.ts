@@ -51,7 +51,7 @@ const REPO_URL_RE = /^https?:\/\/\S+$/;
 const repoUrlSchema = z.string().max(500).regex(REPO_URL_RE, 'expected an http(s) git URL');
 
 /** PHP versions the host has installed side-by-side (ondrej/php) and grants sudoers reloads for. */
-const PHP_VERSION_ENUM = z.enum(['8.1', '8.2', '8.3', '8.4']);
+const PHP_VERSION_ENUM = z.enum(['7.4', '8.1', '8.2', '8.3', '8.4']);
 /** Node versions the host has installed (via nvm/system) for `node`/`nextjs` projects. */
 const NODE_VERSION_ENUM = z.enum(['18', '20', '22']);
 
