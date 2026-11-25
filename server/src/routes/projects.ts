@@ -19,7 +19,7 @@ import {
 } from '../deploy/laravel.js';
 import { NODE_BUILD_CMD, NODE_INSTALL_CMD, NODE_START_CMD } from '../deploy/node.js';
 import { requireRole } from '../lib/authz.js';
-import { projectDomain, projectHost } from '../lib/domain.js';
+import { projectDomain, projectHost, resolveNewProjectAddress } from '../lib/domain.js';
 import { accessibleProjectIds, grantProjectAccess } from '../lib/projectaccess.js';
 import { getActor, recordAudit } from '../services/audit.js';
 import { applyEnvToRunning } from '../services/envapply.js';
@@ -385,9 +385,15 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(409).send({ error: 'this name is reserved' });
     }
 
-    const existing = app.db.select({ id: projects.id }).from(projects).where(eq(projects.slug, body.slug)).get();
-    if (existing) {
-      return reply.code(409).send({ error: 'slug already in use' });
+    // `body.slug` is the address the user asked for. It is refused only when another project is
+    // SERVED there; a slug merely held by a project that has since moved to another subdomain gets
+    // stepped around instead (see `resolveNewProjectAddress`).
+    const address = resolveNewProjectAddress(
+      body.slug,
+      app.db.select({ slug: projects.slug, subdomain: projects.subdomain }).from(projects).all(),
+    );
+    if (!address) {
+      return reply.code(409).send({ error: 'subdomain already in use' });
     }
 
     if (body.folderId != null && !folderExists(app, body.folderId)) {
@@ -418,7 +424,8 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       .insert(projects)
       .values({
         name: body.name,
-        slug: body.slug,
+        slug: address.slug,
+        subdomain: address.subdomain,
         repo: usingRepoUrl ? '' : (body.repo ?? ''),
         repoUrl: usingRepoUrl ? body.repoUrl! : null,
         branch: body.branch,
@@ -441,7 +448,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       })
       .run();
 
-    const created = app.db.select().from(projects).where(eq(projects.slug, body.slug)).get();
+    const created = app.db.select().from(projects).where(eq(projects.slug, address.slug)).get();
     if (!created) {
       return reply.code(500).send({ error: 'failed to create project' });
     }

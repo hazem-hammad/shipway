@@ -37,3 +37,40 @@ export function projectHost(project: HostedProject): string {
 export function projectDomain(project: HostedProject, baseDomain: string): string {
   return `${projectHost(project)}.${baseDomain}`;
 }
+
+/** Longest slug `SLUG_RE` (`system/templates.ts`) accepts. */
+const MAX_SLUG_LENGTH = 40;
+
+/**
+ * Picks the `slug` and `subdomain` for a NEW project that asked to be served at `host`.
+ *
+ * What the user types into "Subdomain" is an address, and the only thing that should refuse it is
+ * another project answering there. Usually the slug is simply the same string. The exception is a
+ * host whose slug still belongs to a project that has since been moved elsewhere: the address is
+ * free, but `apps/<slug>`, the units and the vhost file under that name are not. Rather than refuse
+ * a free address over an internal name the user never sees, the new project gets the next free
+ * `<host>-2`, `<host>-3`, … as its slug and `host` as an explicit subdomain.
+ *
+ * Returns `null` when `host` is genuinely taken — some existing project is served at it.
+ */
+export function resolveNewProjectAddress(
+  host: string,
+  existing: readonly HostedProject[],
+): { slug: string; subdomain: string | null } | null {
+  if (existing.some((project) => projectHost(project) === host)) {
+    return null;
+  }
+  const slugs = new Set(existing.map((project) => project.slug));
+  if (!slugs.has(host)) {
+    return { slug: host, subdomain: null };
+  }
+  for (let n = 2; ; n += 1) {
+    const suffix = `-${String(n)}`;
+    // Trimmed to fit, and never left ending in a hyphen before the suffix's own.
+    const base = host.slice(0, MAX_SLUG_LENGTH - suffix.length).replace(/-+$/, '');
+    const slug = `${base}${suffix}`;
+    if (!slugs.has(slug)) {
+      return { slug, subdomain: host };
+    }
+  }
+}

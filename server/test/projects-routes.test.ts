@@ -1400,6 +1400,39 @@ describe('PATCH /api/projects/:id/subdomain', () => {
     await app.close();
   });
 
+  it('lets a new project take an address whose slug belongs to a project that has moved away', async () => {
+    const { app, cookie } = await buildProjectsTestApp();
+    const id = await createStatic(app, cookie, 'shop');
+    const moved = await app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${String(id)}/subdomain`,
+      headers: { cookie },
+      payload: { subdomain: 'store' },
+    });
+    expect(moved.statusCode).toBe(200);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie },
+      payload: { name: 'shop', slug: 'shop', repo: 'acme/shop-two', branch: 'main', type: 'static' },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ slug: 'shop-2', subdomain: 'shop' });
+
+    // The address the first project moved TO is occupied, even though no slug matches it.
+    const taken = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie },
+      payload: { name: 'store', slug: 'store', repo: 'acme/store', branch: 'main', type: 'static' },
+    });
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json()).toEqual({ error: 'subdomain already in use' });
+
+    await app.close();
+  });
+
   it('409s on a reserved subdomain, and on one another project already answers to', async () => {
     const { app, cookie } = await buildProjectsTestApp();
     const id = await createStatic(app, cookie, 'shop');

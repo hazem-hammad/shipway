@@ -29,7 +29,7 @@ import type { ShipwayDb } from '../db/index.js';
 import { cronJobs, databases, projectNotificationEvents, projectNotificationRecipients, projects, workers } from '../db/schema.js';
 import { getSetting } from '../db/settings.js';
 import { upsertEnvVars } from '../deploy/laravel.js';
-import { projectDomain } from '../lib/domain.js';
+import { projectDomain, resolveNewProjectAddress } from '../lib/domain.js';
 import type { SecretBox } from '../lib/secretbox.js';
 import type { SysOps } from '../sysops/types.js';
 import { allocatePort } from '../system/ports.js';
@@ -467,8 +467,14 @@ export async function cloneProject(deps: CloneDeps, sourceId: number, input: Clo
   if (!source) {
     throw new CloneError('source', 'project not found');
   }
-  if (deps.db.select({ id: projects.id }).from(projects).where(eq(projects.slug, input.slug)).get()) {
-    throw new CloneError('slug', 'slug already in use');
+  // `input.slug` is the address asked for; the slug actually stored can differ when that name is
+  // still held by a project that has moved to another subdomain (see `resolveNewProjectAddress`).
+  const address = resolveNewProjectAddress(
+    input.slug,
+    deps.db.select({ slug: projects.slug, subdomain: projects.subdomain }).from(projects).all(),
+  );
+  if (!address) {
+    throw new CloneError('slug', 'subdomain already in use');
   }
 
   // Everything the caller could have got wrong is checked before anything is created.
@@ -481,13 +487,13 @@ export async function cloneProject(deps: CloneDeps, sourceId: number, input: Clo
     .map((row) => row.port)
     .filter((port): port is number => port !== null);
 
-  const values: Record<string, unknown> = { name: input.name, slug: input.slug, port: isNodeLike(source.type) ? allocatePort(usedPorts) : null };
+  const values: Record<string, unknown> = { name: input.name, slug: address.slug, subdomain: address.subdomain, port: isNodeLike(source.type) ? allocatePort(usedPorts) : null };
   for (const column of COPIED_COLUMNS) {
     values[column] = source[column];
   }
   deps.db.insert(projects).values(values as typeof projects.$inferInsert).run();
 
-  const clone = deps.db.select().from(projects).where(eq(projects.slug, input.slug)).get();
+  const clone = deps.db.select().from(projects).where(eq(projects.slug, address.slug)).get();
   if (!clone) {
     throw new CloneError('provision', 'failed to create the cloned project');
   }
