@@ -63,7 +63,7 @@ readonly DEPLOYER_HOME=/var/deploy
 readonly SHIPWAY_DIR=/opt/shipway
 readonly NODE_VERSIONS=(18 20 22)
 readonly PHP_VERSIONS=(7.4 8.1 8.2 8.3 8.4)
-readonly PHP_EXTENSIONS=(fpm cli mysql pgsql sqlite3 redis mbstring xml curl zip gd bcmath intl)
+readonly PHP_EXTENSIONS=(fpm cli mysql pgsql sqlite3 redis mbstring xml curl zip gd bcmath intl imagick)
 # Upload ceiling every PHP-FPM pool is configured with (configure_php_limits). Deliberately the
 # same figure as the vhosts' `client_max_body_size`, so a file that is too big is refused by
 # whichever of nginx and PHP sees it first instead of one accepting what the other then rejects.
