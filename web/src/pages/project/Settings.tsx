@@ -28,7 +28,7 @@ import {
   type SubdomainUpdateResponse,
 } from '../../api';
 import { useDatabases, useIsAdmin, useProject, useProjectNotifications, useSettings } from '../../hooks';
-import { Badge, Button, Card, CardHeader, Checkbox, Chip, Field, ICON_STROKE, Input, ReadOnlyNotice, Select, Skeleton, Toggle } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, Checkbox, Chip, Field, ICON_STROKE, Input, ReadOnlyNotice, Select, Skeleton, Textarea, Toggle } from '../../components/ui';
 import { slugify, SLUG_RE } from '../../lib/slug';
 import { projectHost } from '../../../../server/src/lib/domain.js';
 import { IDENTIFIER_RE, isReservedDbName } from '../../../../server/src/services/dbconn.js';
@@ -563,6 +563,7 @@ function BuildRuntimeCard({ project, onSaved }: { project: Project; onSaved: () 
   const [installCmd, setInstallCmd] = useState(project.installCmd ?? '');
   const [buildCmd, setBuildCmd] = useState(project.buildCmd ?? '');
   const [startCmd, setStartCmd] = useState(project.startCmd ?? '');
+  const [sharedPaths, setSharedPaths] = useState(project.sharedPaths.join('\n'));
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -589,6 +590,9 @@ function BuildRuntimeCard({ project, onSaved }: { project: Project; onSaved: () 
       ...(showPublicDir ? { publicDir } : {}),
       ...(project.type === 'php' ? { phpVersion } : {}),
       ...(isNodeLike ? { nodeVersion, startCmd } : {}),
+      ...(project.type === 'static'
+        ? {}
+        : { sharedPaths: sharedPaths.split('\n').map((line) => line.trim().replace(/\/+$/, '')).filter((line) => line !== '') }),
     };
 
     try {
@@ -656,6 +660,20 @@ function BuildRuntimeCard({ project, onSaved }: { project: Project; onSaved: () 
         {showPublicDir && (
           <Field label="Public directory" hint={RUNTIME_HINT}>
             <Input mono value={publicDir} onChange={(event) => change(setPublicDir)(event.target.value)} />
+          </Field>
+        )}
+
+        {project.type !== 'static' && (
+          <Field
+            label="Persistent folders"
+            hint="Folders the app writes uploads to, one per line, relative to the project root. Anything written elsewhere is lost on the next deploy. Applies from the next deploy."
+          >
+            <Textarea
+              mono
+              placeholder={'storage\nuploads'}
+              value={sharedPaths}
+              onChange={(event) => change(setSharedPaths)(event.target.value)}
+            />
           </Field>
         )}
 

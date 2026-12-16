@@ -115,7 +115,7 @@ describe('POST /api/projects', () => {
       installCmd: NODE_INSTALL_CMD,
       buildCmd: NODE_BUILD_CMD,
       startCmd: NODE_START_CMD,
-      sharedPaths: [],
+      sharedPaths: ['storage', 'uploads'],
       healthCheckPath: null,
       autoDeploy: true,
       smtpMode: 'mailpit',
@@ -557,6 +557,22 @@ describe('GET /api/projects/:id', () => {
 });
 
 describe('PATCH /api/projects/:id', () => {
+  it('accepts safe sharedPaths and rejects ones that could delete data', async () => {
+    const { app, cookie } = await buildProjectsTestApp();
+    const create = await app.inject({ method: 'POST', url: '/api/projects', headers: { cookie }, payload: NODE_PAYLOAD });
+    const patch = (sharedPaths: string[]) =>
+      app.inject({ method: 'PATCH', url: `/api/projects/${String(create.json().id)}`, headers: { cookie }, payload: { sharedPaths } });
+
+    for (const bad of [['..'], ['a/../..'], ['/etc'], [''], ['a/.'], ['storage/'], ['.env'], ['storage', 'storage/uploads'], ['a', 'a']]) {
+      expect((await patch(bad)).statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    const ok = await patch(['public/uploads', 'storage', 'storage-private']);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().sharedPaths).toEqual(['public/uploads', 'storage', 'storage-private']);
+
+    await app.close();
+  });
+
   it('updates an editable field', async () => {
     const { app, cookie } = await buildProjectsTestApp();
     const create = await app.inject({ method: 'POST', url: '/api/projects', headers: { cookie }, payload: PHP_PAYLOAD });

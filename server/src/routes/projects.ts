@@ -34,7 +34,7 @@ import {
 } from '../services/provisioner.js';
 import { CloneError, cloneProject, rewriteEnvDomain, type CloneDeps } from '../services/projectclone.js';
 import { allocatePort } from '../system/ports.js';
-import { SLUG_RE, isValidPublicDir } from '../system/templates.js';
+import { SLUG_RE, isValidPublicDir, isValidSharedPaths } from '../system/templates.js';
 import { hashAuthPassword, isValidAuthUser } from '../system/htpasswd.js';
 
 type ProjectRow = typeof projects.$inferSelect;
@@ -75,6 +75,9 @@ export const RESERVED_SLUGS = ['dashboard', 'mailpit', 'ship', 'deploy', 'mail',
  * reaches provisioning; `renderNginxVhost` asserts the same rule again itself, as defense in depth. */
 const publicDirSchema = z.string().refine(isValidPublicDir, { message: 'invalid publicDir' });
 
+/** Folders that survive a deploy. See `isValidSharedPaths` for why these are checked so strictly. */
+const sharedPathsSchema = z.array(z.string()).refine(isValidSharedPaths, { message: 'invalid sharedPaths' });
+
 const projectIdParamsSchema = z.object({ id: z.coerce.number().int() });
 
 /** Which folder a project is filed under (`routes/folders.ts`). `null` means ungrouped, and is a
@@ -104,7 +107,7 @@ const createProjectSchema = z
     startCmd: z.string().optional(),
     preDeployScript: z.string().optional(),
     postDeployScript: z.string().optional(),
-    sharedPaths: z.array(z.string()).optional(),
+    sharedPaths: sharedPathsSchema.optional(),
     healthCheckPath: z.string().nullable().optional(),
     autoDeploy: z.boolean().optional(),
     notifyWebhookUrl: z.string().optional(),
@@ -128,7 +131,7 @@ const patchProjectSchema = z
     startCmd: z.string(),
     preDeployScript: z.string().nullable(),
     postDeployScript: z.string().nullable(),
-    sharedPaths: z.array(z.string()),
+    sharedPaths: sharedPathsSchema,
     healthCheckPath: z.string().nullable(),
     autoDeploy: z.boolean(),
     notifyWebhookUrl: z.string().nullable(),
@@ -252,7 +255,10 @@ function defaultsForType(type: ProjectType): ProjectDefaults {
         buildCmd: NODE_BUILD_CMD,
         startCmd: NODE_START_CMD,
         publicDir: '',
-        sharedPaths: [],
+        // Where a Node backend conventionally writes uploads. Unshared, they land inside the release
+        // and are gone with the next deploy. Not for nextjs, where a root folder by either name is
+        // more likely to be source code, which must come from the new release every time.
+        sharedPaths: type === 'node' ? ['storage', 'uploads'] : [],
         phpVersion: null,
         nodeVersion: '22',
         preDeployScript: null,
