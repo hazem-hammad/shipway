@@ -220,6 +220,12 @@ Check the deploy's log first, either in the dashboard (Project > Deployments > t
 **A domain says "Needs attention".**
 Its page shows the reason. The usual ones: its DNS record does not point at this server yet (new records can take a few minutes), the record is proxied through Cloudflare, port 80 is closed, or Let's Encrypt's weekly limit was reached. Fix it and press Retry; the project keeps working on its other addresses meanwhile.
 
+**A domain is "longer than nginx on this server accepts".**
+Servers installed before this version keep nginx's default, 46 characters. Allow longer names once, then press Retry:
+```bash
+echo 'server_names_hash_bucket_size 128;' | sudo tee /etc/nginx/conf.d/shipway-names.conf && sudo nginx -t && sudo systemctl reload nginx
+```
+
 **The Logs tab says a web server log cannot be read.**
 Shipway runs as `deployer`, which may not be allowed to read `/var/log/nginx`. Add it to the group that owns those files (`sudo usermod -aG adm deployer`), then restart Shipway.
 

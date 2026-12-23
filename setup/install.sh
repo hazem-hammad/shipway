@@ -1151,6 +1151,11 @@ install_vhosts() {
   render_vhost "${SCRIPT_DIR}/templates/nginx-dashboard.conf" "shipway-dashboard.conf"
   render_vhost "${SCRIPT_DIR}/templates/nginx-mailpit.conf" "shipway-mailpit.conf"
 
+  # nginx's default (64) refuses a server name longer than 46 characters, which a client's domain can be.
+  if ! grep -rqsE '^[[:space:]]*server_names_hash_bucket_size' /etc/nginx/nginx.conf /etc/nginx/conf.d; then
+    echo 'server_names_hash_bucket_size 128;' > /etc/nginx/conf.d/shipway-names.conf
+  fi
+
   nginx -t
   systemctl reload nginx
 }

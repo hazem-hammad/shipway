@@ -132,6 +132,8 @@ export function SourceCard({ project }: { project: Project }) {
 /** Request limits, redirects and headers. */
 export function WebCard({ project }: { project: Project }) {
   const { options } = project;
+  // PHP has limits of its own, one set for every PHP project on the server (`configure_php_limits`).
+  const php = project.type === 'php';
   const [maxUploadMb, setMaxUploadMb] = useState(text(options.maxUploadMb));
   const [requestTimeoutSec, setRequestTimeoutSec] = useState(text(options.requestTimeoutSec));
   const [redirects, setRedirects] = useState(redirectsToText(options.redirects));
@@ -141,8 +143,8 @@ export function WebCard({ project }: { project: Project }) {
 
   function collect(): Partial<ProjectOptions> | string {
     const limits = numbers({
-      maxUploadMb: { label: 'Largest upload', text: maxUploadMb, min: 1, max: 10_240 },
-      requestTimeoutSec: { label: 'Longest request', text: requestTimeoutSec, min: 5, max: 3600, optional: true },
+      maxUploadMb: { label: 'Largest upload', text: maxUploadMb, min: 1, max: php ? 200 : 10_240 },
+      requestTimeoutSec: { label: 'Longest request', text: requestTimeoutSec, min: 5, max: php ? 300 : 3600, optional: true },
     });
     if (typeof limits === 'string') return limits;
     const parsed = parseRedirects(redirects);
@@ -173,10 +175,11 @@ export function WebCard({ project }: { project: Project }) {
         return (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
-              <NumberField label="Largest upload (MB)" value={maxUploadMb} onChange={change(setMaxUploadMb)} />
+              <NumberField label="Largest upload (MB)" hint={php ? 'PHP takes 200 at most.' : undefined} value={maxUploadMb} onChange={change(setMaxUploadMb)} />
               <NumberField
                 label="Longest request (seconds)"
-                placeholder={project.type === 'php' ? '60' : '120'}
+                hint={php ? 'PHP takes 300 at most.' : undefined}
+                placeholder={php ? '60' : '120'}
                 value={requestTimeoutSec}
                 onChange={change(setRequestTimeoutSec)}
               />

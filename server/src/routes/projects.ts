@@ -22,7 +22,7 @@ import { NODE_BUILD_CMD, NODE_INSTALL_CMD, NODE_START_CMD } from '../deploy/node
 import { requireRole } from '../lib/authz.js';
 import { projectDomain, projectHost } from '../lib/domain.js';
 import { HOST_OPTIONS, projectOptions, projectOptionsSchema } from '../lib/projectoptions.js';
-import { baseDomainRow, builtInHost, hostTakenBy, mainHost, projectBaseDomain } from '../services/addresses.js';
+import { baseDomainRow, builtInHost, domainsOf, hostTakenBy, mainHost, projectBaseDomain } from '../services/addresses.js';
 import { currentUserId } from '../lib/apitokens.js';
 import { accessibleProjectIds, grantProjectAccess } from '../lib/projectaccess.js';
 import { getActor, recordAudit } from '../services/audit.js';
@@ -33,6 +33,7 @@ import {
   deprovisionProject,
   provisionProject,
   refreshProjectConfig,
+  syncHtpasswd,
   type DnsOutcome,
   type ProvisionDeps,
 } from '../services/provisioner.js';
@@ -702,6 +703,10 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       try {
         await refreshProjectConfig(deps(), id, existing);
       } catch (err) {
+        // Not kept: a stored setting that was refused would come alive with the next unrelated change.
+        const before = Object.fromEntries(Object.keys(patch).map((key) => [key, existing[key as keyof typeof existing]]));
+        app.db.update(projects).set(before).where(eq(projects.id, id)).run();
+        await syncHtpasswd(deps(), existing).catch(() => undefined);
         const step = err instanceof ProvisionError ? err.step : 'unknown';
         return reply.code(502).send({ error: 'config refresh failed', step, detail: toErrorMessage(err) });
       }
@@ -851,6 +856,10 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
 
     if (bodyParsed.data.confirmName !== project.slug) {
       return reply.code(400).send({ error: 'confirmName does not match the project slug' });
+    }
+
+    if (domainsOf(app.db, id).some((domain) => domain.status === 'pending')) {
+      return reply.code(409).send({ error: 'one of its domains is being set up; wait for it to finish, then delete the project' });
     }
 
     const result = await deprovisionProject(deps(), id);

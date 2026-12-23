@@ -284,6 +284,45 @@ describe("a project's own domains", () => {
     expect(ctx.dns.records.has('client.org')).toBe(true);
   });
 
+  it('a name nginx refuses is not left in its config, so other projects can still be changed', async () => {
+    let ctx: Ctx;
+    // Like nginx: every site is read, and one bad name anywhere fails the test.
+    class Strict extends DevSysOps {
+      override async nginxTest(): Promise<{ ok: boolean; output: string }> {
+        const bad = ['shop', 'other'].some((slug) => { try { return ctx.vhost(slug).includes('too-long.org'); } catch { return false; } });
+        return bad ? { ok: false, output: 'could not build server_names_hash' } : { ok: true, output: '' };
+      }
+    }
+    ctx = await setup({}, (root) => new Strict(root));
+    const id = await project(ctx, 'shop');
+    const other = await project(ctx, 'other');
+    const domainId = await own(ctx, id, 'too-long.org');
+    expect((await ctx.call('GET', `/api/projects/${id}/domains`)).body.domains[0]).toMatchObject({ status: 'failed', error: expect.stringContaining('DEPLOYMENT.md') });
+    expect(ctx.vhost('shop')).not.toContain('too-long.org');
+    expect((await ctx.call('PATCH', `/api/projects/${other}`, { options: { noindex: true } })).status).toBe(200);
+    expect((await ctx.call('PATCH', `/api/projects/${id}`, { options: { noindex: true } })).status).toBe(200);
+    expect((await ctx.call('DELETE', `/api/projects/${id}/domains/${domainId}`)).status).toBe(200);
+  });
+
+  it('never takes a base domain\'s certificate with it', async () => {
+    const ctx = await setup();
+    await base(ctx);
+    const id = await project(ctx, 'shop');
+    const domainId = await own(ctx, id, 'client.com');
+    expect((await ctx.call('DELETE', `/api/projects/${id}/domains/${domainId}`)).status).toBe(200);
+    await own(ctx, id, 'client.com');
+    expect((await ctx.call('DELETE', `/api/projects/${id}`, { confirmName: 'shop' })).status).toBeLessThan(300);
+    expect(ctx.sysops.calls).not.toContain('removeCert client.com');
+  });
+
+  it('a project is not deleted while one of its domains is being set up', async () => {
+    const ctx = await setup();
+    const id = await project(ctx, 'shop');
+    await own(ctx, id, 'client.org');
+    ctx.app.db.update(projectDomains).set({ status: 'pending' }).run();
+    expect((await ctx.call('DELETE', `/api/projects/${id}`, { confirmName: 'shop' })).status).toBe(409);
+  });
+
   it('is cleaned up with its project', async () => {
     const ctx = await setup();
     const id = await project(ctx, 'shop');

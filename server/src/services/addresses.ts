@@ -82,6 +82,13 @@ export function coveringCert(db: ShipwayDb, host: string): string | null {
   return names.find((name) => host === name || (host.endsWith(`.${name}`) && !host.slice(0, -name.length - 1).includes('.'))) ?? null;
 }
 
+/** Whether a project's domain has a certificate nothing else uses. A bare domain that is also a base
+ * domain shares the wildcard one, which has the same name. */
+export function hasOwnCert(db: ShipwayDb, domain: Pick<ProjectDomainRow, 'host' | 'certName'>): boolean {
+  if (domain.certName !== domain.host || domain.host === mainBaseDomain(db)) return false;
+  return db.select({ id: baseDomains.id }).from(baseDomains).where(eq(baseDomains.name, domain.host)).get() === undefined;
+}
+
 export interface DnsDeps {
   db: ShipwayDb;
   /** The client for the main domain's zone. */

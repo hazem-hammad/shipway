@@ -183,20 +183,8 @@ function phpBody(root: string, phpVersion: string, options: ProjectOptions): str
     `        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;`,
     `        fastcgi_param DOCUMENT_ROOT $realpath_root;`,
     ...(options.requestTimeoutSec === null ? [] : [`        fastcgi_read_timeout ${options.requestTimeoutSec}s;`]),
-    ...phpLimits(options),
     `    }`,
   ].join('\n');
-}
-
-/** nginx's own limits are not enough for PHP, which refuses a big upload or a long request itself. */
-function phpLimits(options: ProjectOptions): string[] {
-  const values: string[] = [];
-  if (options.maxUploadMb !== DEFAULT_PROJECT_OPTIONS.maxUploadMb) {
-    values.push(`upload_max_filesize=${options.maxUploadMb}M`, `post_max_size=${options.maxUploadMb}M`);
-  }
-  if (options.requestTimeoutSec !== null) values.push(`max_execution_time=${options.requestTimeoutSec}`);
-  // One PHP_VALUE per request: settings are separated by a line break inside the quoted string.
-  return values.length === 0 ? [] : [`        fastcgi_param PHP_VALUE "${values.join('\n')}";`];
 }
 
 function proxyBody(port: number, options: ProjectOptions): string {

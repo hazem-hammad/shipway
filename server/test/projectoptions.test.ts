@@ -50,6 +50,25 @@ describe('options', () => {
     expect(vhost()).toMatch(/X-Robots-Tag/);
   });
 
+  it('are not kept when nginx refuses them', async () => {
+    const { call, id, sysops } = await setup('php');
+    const works = sysops.nginxTest.bind(sysops);
+    sysops.nginxTest = async () => ({ ok: false, output: 'bad config' });
+    expect((await call('PATCH', `/api/projects/${id}`, { name: 'Renamed', options: { maintenance: true } })).status).toBe(502);
+    sysops.nginxTest = works;
+    const after = (await call('GET', `/api/projects/${id}`)).body;
+    expect(after.options.maintenance).toBe(false);
+    expect(after.name).toBe('Shop');
+  });
+
+  it('never send PHP a limit of their own, which would stay for the next project', async () => {
+    const { call, id, vhost } = await setup('php');
+    await call('PATCH', `/api/projects/${id}`, { options: { maxUploadMb: 50, requestTimeoutSec: 90 } });
+    expect(vhost()).toContain('client_max_body_size 50m;');
+    expect(vhost()).toContain('fastcgi_read_timeout 90s;');
+    expect(vhost()).not.toContain('PHP_VALUE');
+  });
+
   it('put a limit on the process, and take it off again', async () => {
     const { call, id, unit } = await setup();
     await call('PATCH', `/api/projects/${id}`, { options: { memoryMaxMb: 512, cpuQuotaPct: 150 } });

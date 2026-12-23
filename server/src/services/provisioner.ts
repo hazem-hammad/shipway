@@ -19,7 +19,7 @@ import { renderHtpasswd } from '../system/htpasswd.js';
 import type { DnsClient } from './cloudflare.js';
 import { projectDomain } from '../lib/domain.js';
 import { projectOptions } from '../lib/projectoptions.js';
-import { baseDomainRow, deleteOwnRecord, dnsForProject, domainsOf, projectBaseDomain } from './addresses.js';
+import { baseDomainRow, deleteOwnRecord, dnsForProject, domainsOf, hasOwnCert, projectBaseDomain } from './addresses.js';
 import { syncCrontab } from './cron.js';
 import { isReservedDbName } from './dbconn.js';
 import { connectionForDatabase } from './dbconnections.js';
@@ -177,7 +177,7 @@ function authIsActive(project: ProjectRow): boolean {
  * vhost is installed, so the file a newly-auth-enabled vhost references already exists by the time
  * nginx reloads.
  */
-async function syncHtpasswd(deps: ProvisionDeps, project: ProjectRow): Promise<void> {
+export async function syncHtpasswd(deps: ProvisionDeps, project: ProjectRow): Promise<void> {
   const dest = htpasswdPath(project.slug);
   if (authIsActive(project)) {
     await deps.sysops.installFile(dest, renderHtpasswd(project.authUser!, project.authHash!));
@@ -187,8 +187,9 @@ async function syncHtpasswd(deps: ProvisionDeps, project: ProjectRow): Promise<v
 }
 
 /** Pure render of a project's vhost content — no filesystem/sysops interaction. */
-function renderVhostContent(deps: ProvisionDeps, project: ProjectRow, domain: string, certName: string): string {
-  const extras = domainsOf(deps.db, project.id);
+function renderVhostContent(deps: ProvisionDeps, project: ProjectRow, domain: string, certName: string, without?: number): string {
+  // A domain that failed is left out: nginx may have refused its very name, and it serves nothing yet.
+  const extras = domainsOf(deps.db, project.id).filter((extra) => extra.status !== 'failed' && extra.id !== without);
   const main = extras.find((extra) => extra.isMain && extra.status === 'active')?.host ?? domain;
   return renderNginxVhost({
     slug: project.slug,
@@ -216,11 +217,11 @@ export function domainCheckToken(domainId: number): string {
   return `shipway-domain-${String(domainId)}`;
 }
 
-/** The vhost a project should have right now, from what is stored. */
-export function currentVhost(deps: ProvisionDeps, projectId: number): string {
+/** The vhost a project should have right now, from what is stored. `without` leaves one of its own domains out. */
+export function currentVhost(deps: ProvisionDeps, projectId: number, without?: number): string {
   const project = getProjectOrThrow(deps.db, projectId);
   const baseDomain = requireBaseDomain(deps.db, project);
-  return renderVhostContent(deps, project, projectDomain(project, baseDomain), baseDomain);
+  return renderVhostContent(deps, project, projectDomain(project, baseDomain), baseDomain, without);
 }
 
 /** Installs the vhost a project should have right now. `previousContent` is put back if nginx refuses
@@ -621,7 +622,7 @@ export async function deprovisionProject(deps: ProvisionDeps, projectId: number)
         if (zone) await deleteOwnRecord(zone, domain.host, serverIp);
       });
     }
-    if (domain.certName === domain.host) await attempt(() => deps.sysops.removeCert(domain.host));
+    if (hasOwnCert(deps.db, domain)) await attempt(() => deps.sysops.removeCert(domain.host));
   }
 
   // The project's databases. Without this they were only ever lost to the `databases.project_id` FK

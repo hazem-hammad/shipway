@@ -21,6 +21,7 @@ import {
   deleteOwnRecord,
   dnsForBase,
   domainsOf,
+  hasOwnCert,
   hostTakenBy,
   mainBaseDomain,
   mainHost,
@@ -145,11 +146,13 @@ export class DomainService {
       .from(projectDomains)
       .where(eq(projectDomains.certName, row.name))
       .all();
-    const inUse = [...users, ...custom].map((item) => item.name);
+    // One that never worked holds nothing up: a project's own certificate of the same name is the project's.
+    const inUse = [...users, ...(row.status === 'active' ? custom : [])].map((item) => item.name);
     if (inUse.length > 0) throw new DomainError(409, `still used by ${inUse.join(', ')}`);
 
     if (getSetting<number>(db, DEFAULT_BASE_KEY) === id) deleteSetting(db, DEFAULT_BASE_KEY);
     db.delete(baseDomains).where(eq(baseDomains.id, id)).run();
+    if (custom.length > 0) return row;
     // Nothing is served with it any more, so a certificate that stays behind only renews for nothing.
     await sysops.removeCert(row.name).catch((err: unknown) => {
       console.error(`shipway: could not remove the certificate of ${row.name}: ${errMessage(err)}`);
@@ -236,7 +239,7 @@ export class DomainService {
         console.error(`shipway: could not remove the DNS record of ${row.host}: ${errMessage(err)}`);
       }
     }
-    if (row.certName === row.host) {
+    if (hasOwnCert(deps.db, row)) {
       await deps.sysops.removeCert(row.host).catch((err: unknown) => {
         console.error(`shipway: could not remove the certificate of ${row.host}: ${errMessage(err)}`);
       });
@@ -364,7 +367,9 @@ export class DomainService {
       else if (record.existed && row.dnsRecord !== 'created') set({ dnsRecord: 'existing' });
 
       if (shared === null) {
-        const previous = currentVhost(deps, row.projectId);
+        // Without this domain: were it part of what is put back, a name nginx refuses would stay and stop
+        // every other project's changes, and nginx itself at its next restart.
+        const previous = currentVhost(deps, row.projectId, row.id);
         await reinstallVhost(deps, row.projectId, previous);
         await this.waitUntilReachable(row, serverIp, dns !== null, record.error);
         await deps.sysops.issueHostCert(row.host, this.email());
@@ -375,7 +380,7 @@ export class DomainService {
         return;
       }
 
-      const previous = currentVhost(deps, row.projectId);
+      const previous = currentVhost(deps, row.projectId, row.id);
       set({ certName: shared ?? row.host, status: 'active', error: null });
       try {
         await reinstallVhost(deps, row.projectId, previous);
@@ -384,7 +389,9 @@ export class DomainService {
         throw err;
       }
     } catch (err) {
-      set({ status: 'failed', error: errMessage(err) });
+      const message = errMessage(err);
+      const tooLong = /server_names_hash/.test(message);
+      set({ status: 'failed', error: tooLong ? `${row.host} is longer than nginx on this server accepts. DEPLOYMENT.md says how to allow it.` : message });
     }
   }
 
