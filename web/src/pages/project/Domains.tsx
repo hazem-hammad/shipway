@@ -1,0 +1,513 @@
+/**
+ * Domains tab: every address the project answers on. Its built-in one is under a base domain; the
+ * others are its own, each with a DNS record and a certificate that Shipway sets up.
+ */
+import { type FormEvent, type ReactNode, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ExternalLink, Globe, Plus } from 'lucide-react';
+import {
+  addProjectDomain,
+  changeBuiltInDomain,
+  changeProjectDomain,
+  removeProjectDomain,
+  retryProjectDomain,
+  updateProjectSubdomain,
+  type DomainMode,
+  type Project,
+  type ProjectDomain,
+  type ProjectDomains,
+  type SubdomainUpdateResponse,
+} from '../../api';
+import { useBaseDomains, useIsAdmin, useProject, useProjectDomains } from '../../hooks';
+import { certNote, DomainStatusBadge } from '../../components/DomainStatus';
+import { Badge, Button, Card, CardHeader, Checkbox, Chip, CopyRow, Field, ICON_STROKE, Input, ReadOnlyNotice, Select, Skeleton } from '../../components/ui';
+import { SLUG_RE } from '../../lib/slug';
+import { projectHost } from '../../../../server/src/lib/domain.js';
+import { errorMessage, provisionErrorOf, type ProvisionError } from './form';
+
+export default function DomainsTab({ projectId }: { projectId: number }) {
+  const projectQuery = useProject(projectId);
+  const domainsQuery = useProjectDomains(projectId);
+  const queryClient = useQueryClient();
+
+  if (projectQuery.isPending || domainsQuery.isPending) {
+    return (
+      <div className="flex flex-col gap-5">
+        <Skeleton className="h-52 w-full rounded-2xl" />
+        <Skeleton className="h-52 w-full rounded-2xl" />
+      </div>
+    );
+  }
+  if (!projectQuery.data || !domainsQuery.data) {
+    return (
+      <p role="alert" className="text-sm text-danger">
+        Could not load the domains. Reload the page to try again.
+      </p>
+    );
+  }
+
+  const project = projectQuery.data;
+  function refresh() {
+    for (const queryKey of [['project', project.id], ['project-domains', project.id], ['projects'], ['domains'], ['project-env', project.id]]) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <AddressesCard project={project} data={domainsQuery.data} onChanged={refresh} />
+      <BuiltInCard key={`built-in-${String(project.id)}`} project={project} onSaved={refresh} />
+    </div>
+  );
+}
+
+const LINK_BUTTON =
+  'rounded px-1 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-45';
+
+function AddressesCard({ project, data, onChanged }: { project: Project; data: ProjectDomains; onChanged: () => void }) {
+  const canEdit = useIsAdmin();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function run(action: () => Promise<{ envRewritten?: boolean }>) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await action();
+      if (result.envRewritten) setNotice('The environment variables now use the new main address.');
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err, 'Could not change the domains. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const builtInIsMain = data.main === data.builtIn.host;
+
+  return (
+    <Card>
+      <CardHeader
+        icon={<Globe size={20} strokeWidth={ICON_STROKE} />}
+        title="Addresses"
+        description="Where this project can be opened. The main one is used for links and in the environment variables."
+      />
+
+      <div className="mt-4 divide-y divide-line">
+        {data.builtIn.host && (
+          <AddressRow
+            host={data.builtIn.host}
+            note="Built-in address"
+            badges={builtInIsMain ? <Badge>Main</Badge> : data.builtIn.mode === 'redirect' && <Badge>Redirects to main</Badge>}
+            actions={
+              canEdit &&
+              !builtInIsMain && (
+                <>
+                  <RowButton disabled={busy} label={`Make ${data.builtIn.host} the main address`} onClick={() => void run(() => changeBuiltInDomain(project.id, { main: true }))}>
+                    Make main
+                  </RowButton>
+                  <ModeButton host={data.builtIn.host} mode={data.builtIn.mode} disabled={busy} onChange={(mode) => void run(() => changeBuiltInDomain(project.id, { mode }))} />
+                </>
+              )
+            }
+          />
+        )}
+        {data.domains.map((domain) => (
+          <DomainRow key={domain.id} projectId={project.id} domain={domain} serverIp={data.serverIp} canEdit={canEdit} busy={busy} run={run} />
+        ))}
+      </div>
+
+      {notice && (
+        <p role="status" className="mt-3 text-sm text-soft">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-5 border-t border-line pt-5">
+        {canEdit ? <AddForm projectId={project.id} onAdded={onChanged} /> : <ReadOnlyNotice can="add or change domains" />}
+      </div>
+    </Card>
+  );
+}
+
+function RowButton({ label, disabled, danger = false, onClick, children }: { label: string; disabled: boolean; danger?: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={`${LINK_BUTTON} ${danger ? 'text-danger hover:bg-danger/10' : 'text-soft hover:bg-surface-2 hover:text-ink'}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ModeButton({ host, mode, disabled, onChange }: { host: string; mode: DomainMode; disabled: boolean; onChange: (mode: DomainMode) => void }) {
+  return mode === 'serve' ? (
+    <RowButton disabled={disabled} label={`Redirect ${host} to the main address`} onClick={() => onChange('redirect')}>
+      Redirect to main
+    </RowButton>
+  ) : (
+    <RowButton disabled={disabled} label={`Open the site on ${host}`} onClick={() => onChange('serve')}>
+      Stop redirecting
+    </RowButton>
+  );
+}
+
+function AddressRow({ host, note, badges, actions }: { host: string; note?: string; badges?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1.5 py-2">
+      <div className="min-w-0 flex-1 basis-56">
+        <a
+          href={`https://${host}`}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="inline-flex max-w-full items-center gap-1.5 rounded font-mono text-sm font-medium break-all text-ink hover:text-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          {host}
+          <ExternalLink size={12} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0 text-icon" />
+        </a>
+        {note && <div className="text-xs text-soft">{note}</div>}
+      </div>
+      {badges}
+      {actions}
+    </div>
+  );
+}
+
+function DomainRow({
+  projectId,
+  domain,
+  serverIp,
+  canEdit,
+  busy,
+  run,
+}: {
+  projectId: number;
+  domain: ProjectDomain;
+  serverIp: string | null;
+  canEdit: boolean;
+  busy: boolean;
+  run: (action: () => Promise<{ envRewritten?: boolean }>) => Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const active = domain.status === 'active';
+  const warning = certNote(domain.certExpiresAt);
+
+  return (
+    <div className="py-1">
+      <AddressRow
+        host={domain.host}
+        badges={
+          <>
+            {!active && <DomainStatusBadge status={domain.status} />}
+            {domain.isMain ? <Badge>Main</Badge> : domain.mode === 'redirect' && <Badge>Redirects to main</Badge>}
+          </>
+        }
+        actions={
+          canEdit &&
+          domain.status !== 'pending' && (
+            <>
+              {active && !domain.isMain && (
+                <>
+                  <RowButton disabled={busy} label={`Make ${domain.host} the main address`} onClick={() => void run(() => changeProjectDomain(projectId, domain.id, { main: true }))}>
+                    Make main
+                  </RowButton>
+                  <ModeButton host={domain.host} mode={domain.mode} disabled={busy} onChange={(mode) => void run(() => changeProjectDomain(projectId, domain.id, { mode }))} />
+                </>
+              )}
+              <RowButton danger disabled={busy} label={`Remove ${domain.host}`} onClick={() => setConfirming((open) => !open)}>
+                Remove
+              </RowButton>
+            </>
+          )
+        }
+      />
+
+      {warning && <p className="mb-3 text-[13px] text-danger">{warning}</p>}
+      {domain.status === 'pending' && <p className="mb-3 text-[13px] text-soft">Setting up the DNS record and the certificate. This can take a minute or two.</p>}
+
+      {domain.status === 'failed' && (
+        <div className="mb-3 flex flex-col gap-3 rounded-xl bg-surface-2 px-4 py-3">
+          <p role="alert" className="text-sm break-words text-danger">
+            {domain.error ?? 'This domain could not be set up.'}
+          </p>
+          {domain.dnsRecord === 'manual' && serverIp && <CopyRow label={`Value of the A record for ${domain.host}`} value={serverIp} />}
+          {canEdit && (
+            <div>
+              <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(() => retryProjectDomain(projectId, domain.id))}>
+                Retry
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {confirming && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-2 px-4 py-3">
+          <p className="min-w-0 flex-1 text-sm text-ink">
+            Remove {domain.host}? Links to it stop working.
+            {domain.isMain && ' The built-in address becomes the main one again.'}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" size="sm" loading={busy} onClick={() => void run(() => removeProjectDomain(projectId, domain.id)).then(() => setConfirming(false))}>
+              Remove
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** `www.` for a bare domain, the bare domain for a `www.` one: people type both. */
+function pairedHost(host: string): string | null {
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) return null;
+  if (host.startsWith('www.')) return host.slice(4);
+  return host.split('.').length <= 3 ? `www.${host}` : null;
+}
+
+function AddForm({ projectId, onAdded }: { projectId: number; onAdded: () => void }) {
+  const [host, setHost] = useState('');
+  const [withPair, setWithPair] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const clean = host.trim().toLowerCase();
+  const pair = pairedHost(clean);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      await addProjectDomain(projectId, { host: clean, mode: 'serve' });
+      setHost('');
+      if (withPair && pair) await addProjectDomain(projectId, { host: pair, mode: 'redirect' });
+      setWithPair(false);
+    } catch (err) {
+      setError(errorMessage(err, 'Could not add the domain. Try again.'));
+    } finally {
+      setSaving(false);
+      onAdded();
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void handleSubmit(event)} className="flex max-w-[560px] flex-col gap-4" noValidate>
+      <Field label="Add a domain" hint="Any domain or subdomain. Shipway makes its DNS record when it is on your Cloudflare, or tells you what to add.">
+        <Input mono required placeholder="www.example.com" value={host} onChange={(event) => setHost(event.target.value)} />
+      </Field>
+      {pair && <Checkbox checked={withPair} onChange={setWithPair} label={<span className="text-sm">Also add {pair}, redirecting to the main address</span>} />}
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
+      <div>
+        <Button type="submit" loading={saving} disabled={clean === ''}>
+          <Plus size={16} strokeWidth={ICON_STROKE} aria-hidden />
+          Add domain
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The built-in address, and moving it.
+// ---------------------------------------------------------------------------
+
+/**
+ * Changes where the project answers: its DNS `A` record, its nginx `server_name`, and the domain
+ * wherever it appears in the project's env all move together (`PATCH /api/projects/:id/subdomain`).
+ *
+ * Its own card rather than a field in General for two reasons. It is admin-only where General is
+ * not, and it is the one setting here whose save breaks every existing link to the site — so what
+ * is about to happen is spelled out before the button, and what DID happen is reported after it
+ * instead of the card silently going clean. The project's slug is deliberately NOT what changes:
+ * it stays the internal name of the app directory, the units and the logs.
+ */
+function BuiltInCard({ project, onSaved }: { project: Project; onSaved: () => void }) {
+  const basesQuery = useBaseDomains();
+  const main = basesQuery.data?.main?.name ?? null;
+  const others = (basesQuery.data?.others ?? []).filter((base) => base.status === 'active' || base.id === project.baseDomainId);
+  const currentBase = project.builtInDomain?.replace(/^[^.]+\./, '') ?? null;
+  const [baseId, setBaseId] = useState(project.baseDomainId);
+  const baseDomain = baseId === project.baseDomainId ? currentBase : baseId === null ? main : (others.find((base) => base.id === baseId)?.name ?? null);
+  const canEdit = useIsAdmin();
+
+  const current = projectHost(project);
+  const [subdomain, setSubdomain] = useState(current);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [provisionError, setProvisionError] = useState<ProvisionError | null>(null);
+  const [result, setResult] = useState<SubdomainUpdateResponse | null>(null);
+
+  const trimmed = subdomain.trim();
+  const changed = trimmed !== current || baseId !== project.baseDomainId;
+  const valid = SLUG_RE.test(trimmed);
+  const shapeError = trimmed !== '' && !valid ? 'Lowercase letters, numbers and hyphens only.' : null;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    setProvisionError(null);
+    setResult(null);
+    try {
+      // `null` when it is being moved back to the slug — the server stores the default rather than a
+      // redundant copy of the slug, and sends back the row it settled on either way.
+      const response = await updateProjectSubdomain(project.id, trimmed === project.slug ? null : trimmed, baseId);
+      setResult(response);
+      setSubdomain(projectHost(response.project));
+      onSaved();
+    } catch (err) {
+      const provision = provisionErrorOf(err);
+      if (provision) setProvisionError(provision);
+      else setError(errorMessage(err, 'Could not move the project. Try again.'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader
+        icon={<Globe size={20} strokeWidth={ICON_STROKE} />}
+        title="Built-in address"
+        description="Every project has one. Changing it moves the DNS record and the nginx config."
+      />
+
+      <form onSubmit={(event) => void handleSubmit(event)} className="mt-5 flex max-w-[560px] flex-col gap-4" noValidate>
+        <Field
+          label="Subdomain"
+          hint={baseDomain ? (valid ? `${trimmed}.${baseDomain}` : `<subdomain>.${baseDomain}`) : 'Set a base domain in Settings > General first.'}
+          error={shapeError ?? undefined}
+        >
+          <Input mono required disabled={!canEdit} value={subdomain} onChange={(event) => setSubdomain(event.target.value)} />
+        </Field>
+        {others.length > 0 && main !== null && (
+          <Field label="Domain">
+            <Select mono disabled={!canEdit} value={String(baseId ?? '')} onChange={(event) => setBaseId(event.target.value === '' ? null : Number(event.target.value))}>
+              <option value="">{main}</option>
+              {others.map((base) => (
+                <option key={base.id} value={base.id}>
+                  {base.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+
+        {changed && valid && (
+          <div className="rounded-xl bg-surface-2 px-4 py-3 text-sm text-soft">
+            <p className="text-ink">Saving will:</p>
+            <ul className="mt-2 flex flex-col gap-1.5">
+              <li className="flex gap-2">
+                <span aria-hidden>&bull;</span>
+                <span>
+                  Point {baseDomain ? <Chip>{`${trimmed}.${baseDomain}`}</Chip> : <span className="text-ink">the new subdomain</span>} at this server and
+                  remove the record for {project.builtInDomain ? <Chip>{project.builtInDomain}</Chip> : <span className="text-ink">the old one</span>}
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <span aria-hidden>&bull;</span>
+                <span>Rewrite the old domain wherever it appears in this project&rsquo;s environment variables, and restart what is running</span>
+              </li>
+              <li className="flex gap-2">
+                <span aria-hidden>&bull;</span>
+                <span>
+                  Break every existing link to the old address. The project&rsquo;s name on this server &mdash; <Chip>{project.slug}</Chip> &mdash; does
+                  not change.
+                </span>
+              </li>
+            </ul>
+          </div>
+        )}
+
+        {result && <MoveSummary result={result} />}
+
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        )}
+        {provisionError && (
+          <div className="rounded-xl bg-surface-2 px-4 py-3">
+            <p className="text-sm font-medium text-danger">Move failed at {provisionError.step}</p>
+            <p className="mt-1 text-sm text-soft">{provisionError.detail}</p>
+            <p className="mt-1 text-sm text-soft">The project is still at its old address &mdash; nothing was changed.</p>
+          </div>
+        )}
+
+        {canEdit ? (
+          <div>
+            <Button type="submit" loading={saving} disabled={!changed || !valid || saving}>
+              Move project
+            </Button>
+          </div>
+        ) : (
+          <ReadOnlyNotice can="change a project's address" />
+        )}
+      </form>
+    </Card>
+  );
+}
+
+/** What the move actually did on the host — reported rather than assumed, because two parts of it
+ *  are conditional: DNS is skipped entirely when Cloudflare isn't configured, and the env rewrite
+ *  only happens when the old domain was in there. */
+function MoveSummary({ result }: { result: SubdomainUpdateResponse }) {
+  const { move } = result;
+  return (
+    <div className="flex flex-col gap-2 rounded-xl bg-surface-2 px-4 py-3 text-sm text-soft">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone="ok">Moved</Badge>
+        <span>
+          Now serving <Chip>{move.domain}</Chip>
+        </span>
+      </div>
+      <ul className="flex flex-col gap-1.5">
+        <li className="flex gap-2">
+          <span aria-hidden>&bull;</span>
+          <span>
+            {!move.dnsAttempted
+              ? 'DNS was skipped — no Cloudflare credentials are configured, so point the record at this server yourself.'
+              : move.created
+                ? `DNS record created${move.oldRecordRemoved ? `, and the one for ${move.previousDomain} removed` : ''}.`
+                : `A DNS record for ${move.domain} already existed${move.oldRecordRemoved ? `, and the one for ${move.previousDomain} was removed` : ''}.`}
+          </span>
+        </li>
+        <li className="flex gap-2">
+          <span aria-hidden>&bull;</span>
+          <span>
+            {result.envRewritten
+              ? result.envApplied
+                ? 'The domain was updated in the environment variables and pushed to the running release.'
+                : 'The domain was updated in the environment variables; it reaches the app on the next deploy.'
+              : 'The old domain did not appear in the environment variables, so nothing there changed.'}
+          </span>
+        </li>
+      </ul>
+      {move.staleRecordWarning && (
+        <p role="alert" className="text-danger">
+          {move.staleRecordWarning}
+        </p>
+      )}
+      <p>DNS can take a few minutes to propagate.</p>
+    </div>
+  );
+}

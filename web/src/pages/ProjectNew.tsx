@@ -55,8 +55,10 @@ import {
   type ProjectType,
   type SesSmtpConfig,
   type SmtpConfig,
+  type BaseDomain,
 } from '../api';
 import {
+  useBaseDomains,
   useCloudflareVerify,
   useDatabases,
   useDbConnections,
@@ -576,11 +578,20 @@ export default function ProjectNewPage() {
     const fromRepo = dirsQuery.data ?? [];
     return [...fromRepo, ...COMMON_PUBLIC_DIRS.filter((d) => !fromRepo.includes(d))];
   }, [dirsQuery.data]);
-  const baseDomain = settingsQuery.data?.base_domain ?? 'your-domain';
+  const basesQuery = useBaseDomains();
+  const otherBases = (basesQuery.data?.others ?? []).filter((base) => base.status === 'active');
+  // `undefined` until chosen: the server's default for new projects.
+  const [chosenBase, setChosenBase] = useState<number | null | undefined>(undefined);
+  const baseDomainId = chosenBase === undefined ? (basesQuery.data?.defaultId ?? null) : chosenBase;
+  const mainDomain = settingsQuery.data?.base_domain ?? 'your-domain';
+  const otherBase = otherBases.find((base) => base.id === baseDomainId);
+  const baseDomain = otherBase?.name ?? mainDomain;
   const serverIp = settingsQuery.data?.server_ip ?? null;
   const settingsSettled = !settingsQuery.isPending;
   const serverIpMissing = settingsSettled && serverIp === null;
-  const cfStatus = cloudflareStatus(cloudflareQuery.data, cloudflareQuery.isPending, cloudflareQuery.isError);
+  const mainCfStatus = cloudflareStatus(cloudflareQuery.data, cloudflareQuery.isPending, cloudflareQuery.isError);
+  // Another base domain has a certificate made through Cloudflare, so its access is already proven.
+  const cfStatus = otherBase ? cloudflareStatus({ ok: true, reason: 'ok' }, false, false) : mainCfStatus;
   const dnsReady = settingsSettled && !serverIpMissing && cfStatus.ready;
   // Identifies WHY dns isn't ready (or that it is) — 'pending' while still loading, so the effect
   // below never fires on the initial settle. Distinct string per reason means a gap that changes
@@ -929,6 +940,7 @@ export default function ProjectNewPage() {
       ...(type === 'php' ? { phpVersion } : {}),
       ...(isNodeLike ? { nodeVersion, startCmd } : {}),
       folderId,
+      baseDomainId,
     };
 
     try {
@@ -1148,6 +1160,10 @@ export default function ProjectNewPage() {
             onNameChange={handleNameChange}
             onSlugChange={handleSlugChange}
             onFolderChange={setFolderId}
+            mainDomain={mainDomain}
+            otherBases={otherBases}
+            baseDomainId={baseDomainId}
+            onBaseDomainChange={setChosenBase}
           />
 
           <FrameworkTiles type={type} onChange={handleTypeChange} />
@@ -2373,6 +2389,10 @@ function ProjectNameCard({
   onNameChange,
   onSlugChange,
   onFolderChange,
+  mainDomain,
+  otherBases,
+  baseDomainId,
+  onBaseDomainChange,
 }: {
   name: string;
   slug: string;
@@ -2382,6 +2402,10 @@ function ProjectNameCard({
   onNameChange: (v: string) => void;
   onSlugChange: (v: string) => void;
   onFolderChange: (id: number | null) => void;
+  mainDomain: string;
+  otherBases: BaseDomain[];
+  baseDomainId: number | null;
+  onBaseDomainChange: (id: number | null) => void;
 }) {
   return (
     <Card>
@@ -2393,6 +2417,18 @@ function ProjectNameCard({
         <Field label="Subdomain" hint={slugError ? undefined : 'Lowercase letters, numbers, and hyphens.'} error={slugError}>
           <Input mono required value={slug} onChange={(event) => onSlugChange(event.target.value)} />
         </Field>
+        {otherBases.length > 0 && (
+          <Field label="Domain" hint="A domain of its own can be added after the project is created.">
+            <Select mono value={String(baseDomainId ?? '')} onChange={(event) => onBaseDomainChange(event.target.value === '' ? null : Number(event.target.value))}>
+              <option value="">{mainDomain}</option>
+              {otherBases.map((base) => (
+                <option key={base.id} value={base.id}>
+                  {base.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
         {/* Only once there is somewhere to file it: a folder picker with nothing in it is a control
             that can only be left alone. Folders are made on the Projects page. */}
         {folders.length > 0 && (

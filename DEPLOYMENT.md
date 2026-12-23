@@ -102,6 +102,26 @@ Once the App is created, go to GitHub and **install it** on your org (or just th
 
 **Projects > New.** Pick a repository (from the GitHub App's installation) or paste a Git URL for a repo outside GitHub, a branch, and a runtime (PHP, Node, Next.js, or static). Shipway shows the exact `A` record it's about to create for the project's subdomain, checks the Cloudflare connection live, and confirms the result before landing you on the first deploy. From there, pushing to that branch triggers a deploy automatically (if using the GitHub App); a Git-URL project deploys on demand from the dashboard.
 
+## Domains
+
+The domain given to the installer is the **main domain**: the dashboard is at `ship.<main domain>`, and it cannot be changed while projects use it.
+
+**Another base domain** (Settings > Domains). The domain must be on Cloudflare. If the main Cloudflare token cannot reach it, give a token that can (Zone:Read and DNS:Edit on that zone). Shipway gets a certificate for `<domain>` and `*.<domain>`; the domain can be chosen for projects once it says "Working". Removing one is refused while projects are on it.
+
+**A project's own domain** (the project's Domains tab). When its zone is on a Cloudflare account Shipway can reach, the `A` record is made for you. Otherwise add an `A` record with this server's IP at the domain's own DNS provider, then press Retry. The certificate is checked over HTTP, so port 80 must be open and the domain must already point here. A record that points somewhere else is never overwritten.
+
+Certificates are renewed by certbot's own timer. The Domains pages warn when one is close to its end date.
+
+## Deploy hook
+
+A project's Settings > Deploys > Deploy hook makes a secret address. A `POST` to it deploys the project's branch:
+
+```bash
+curl -X POST https://ship.<main domain>/api/webhooks/deploy/<secret>
+```
+
+The address is shown once. Making a new one stops the old one. Anyone who has it can start a deploy, and nothing else.
+
 ## Updating
 
 Which script you use depends on how the host was installed, because the two cases differ in whether `/opt/shipway` is a git clone at all.
@@ -124,6 +144,17 @@ sudo ./setup/deploy-local.sh --check    # show what would change, touch nothing
 `update.sh` refuses in this case rather than failing halfway through a `git pull` that was never going to work.
 
 `deploy-local.sh` finishes by fetching the live site over HTTPS and comparing the fingerprinted bundle it serves against the one just built, so "deployed" means the site is actually serving this source — a sync that silently didn't take is reported as a failure. It restarts the service only when the compiled server actually differs from the build the running process was started with (a fingerprint recorded at each restart, not a guess from which files rsync moved) — so a tree that was synced by some other means and never restarted is caught, while a rebuild that produces identical output doesn't cause a pointless restart. A web-only change needs no restart at all, because static files are read from disk per request. When it does restart, it stops the service and backs up `shipway.db` **with its `-wal` and `-shm` files** first — in WAL mode the `.db` alone can be nearly empty, so copying just that file yields a backup that looks fine and restores nothing. It also installs the pgAdmin helper scripts when they differ from the checkout, and reports (without installing) drift in the other root-owned files — see [Troubleshooting](#troubleshooting) for why those two are treated differently.
+
+### The root helper
+
+Domains, certificates and process controls run through `/usr/local/bin/shipway-sysops`, which is owned by root. Neither script replaces it silently. When it has changed, both say so: read the difference, then install the new one.
+
+```bash
+diff /usr/local/bin/shipway-sysops /opt/shipway/setup/shipway-sysops
+sudo install -m 0755 -o root -g root /opt/shipway/setup/shipway-sysops /usr/local/bin/shipway-sysops
+```
+
+Until then, everything that worked before keeps working, and adding a domain says that the root helper is older than this version of Shipway.
 
 Database migrations run automatically the next time the process starts, there is no separate migrate step.
 
@@ -152,7 +183,8 @@ The dashboard's `index.html` is served `no-cache` and every fingerprinted asset 
 | `/opt/pgadmin/sync-servers.py` | Registers Shipway's Postgres databases as pgAdmin connections; run by the root helper on every create/drop |
 | `/etc/nginx/shipway-auth/` | Per-project HTTP basic-auth files (Mailpit's lives at `/etc/nginx/shipway-mailpit.htpasswd`) |
 | `/usr/local/bin/shipway-sysops` | The whitelisted root helper the `deployer` user's sudo rules allow |
-| `/etc/letsencrypt/live/<base-domain>/` | The wildcard certificate |
+| `/etc/letsencrypt/live/<base-domain>/` | The main domain's wildcard certificate |
+| `/root/.secrets/shipway-certs/` | Which certificates Shipway made for other domains, and the Cloudflare tokens that renew them |
 | `/root/.shipway-install-secrets` | Cached install-time secrets (MySQL/Postgres/Redis/Mailpit passwords), root-only |
 
 ## Backing up
@@ -184,6 +216,12 @@ There is no built-in backup scheduler. Cron the command above, or point your exi
 
 **A project's site is down, or a deploy failed to activate.**
 Check the deploy's log first, either in the dashboard (Project > Deployments > that deploy) or directly at `/var/deploy/logs/<slug>/<deployment-id>.log`. A failed deploy never leaves a working site broken: failures before activation are discarded, failures after activation can be rolled back from the same screen.
+
+**A domain says "Needs attention".**
+Its page shows the reason. The usual ones: its DNS record does not point at this server yet (new records can take a few minutes), the record is proxied through Cloudflare, port 80 is closed, or Let's Encrypt's weekly limit was reached. Fix it and press Retry; the project keeps working on its other addresses meanwhile.
+
+**The Logs tab says a web server log cannot be read.**
+Shipway runs as `deployer`, which may not be allowed to read `/var/log/nginx`. Add it to the group that owns those files (`sudo usermod -aG adm deployer`), then restart Shipway.
 
 **nginx won't reload, or a new project's vhost didn't take effect.**
 ```bash

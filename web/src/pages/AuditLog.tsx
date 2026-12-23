@@ -225,6 +225,25 @@ const ACTION_SENTENCES: Record<string, (row: AuditEvent) => string> = {
   'project.delete': (row) => `${row.actorName} deleted project ${row.targetName}`,
   'project.env.update': (row) => `${row.actorName} updated the environment variables for ${row.targetName}`,
   'project.smtp.update': (row) => `${row.actorName} updated the email settings for ${row.targetName}`,
+  'project.domain.add': (row) => `${row.actorName} added the domain ${metaStr(row.meta, 'host') ?? ''} to ${row.targetName}`,
+  'project.domain.update': (row) => {
+    const host = metaStr(row.meta, 'host') ?? 'a domain';
+    const mode = metaStr(row.meta, 'mode');
+    if (mode === undefined) return `${row.actorName} made ${host} the main address of ${row.targetName}`;
+    return mode === 'redirect'
+      ? `${row.actorName} made ${host} redirect to the main address of ${row.targetName}`
+      : `${row.actorName} stopped ${host} redirecting to the main address of ${row.targetName}`;
+  },
+  'project.domain.remove': (row) => `${row.actorName} removed the domain ${metaStr(row.meta, 'host') ?? ''} from ${row.targetName}`,
+  'project.process.start': (row) => `${row.actorName} started ${row.targetName}`,
+  'project.process.stop': (row) => `${row.actorName} stopped ${row.targetName}`,
+  'project.process.restart': (row) => `${row.actorName} restarted ${row.targetName}`,
+  'project.hook.create': (row) => `${row.actorName} created a deploy hook for ${row.targetName}`,
+  'project.hook.remove': (row) => `${row.actorName} turned off the deploy hook of ${row.targetName}`,
+  'settings.domain.add': (row) => `${row.actorName} added the domain ${row.targetName}`,
+  'settings.domain.default': (row) => `${row.actorName} made ${row.targetName} the domain of new projects`,
+  'settings.domain.retry': (row) => `${row.actorName} retried the certificate of ${row.targetName}`,
+  'settings.domain.remove': (row) => `${row.actorName} removed the domain ${row.targetName}`,
   'settings.update': (row) => `${row.actorName} updated the workspace settings`,
   'token.create': (row) => `${row.actorName} created API token ${row.targetName}`,
   'token.revoke': (row) => `${row.actorName} revoked API token ${row.targetName}`,

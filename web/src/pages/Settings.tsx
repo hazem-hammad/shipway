@@ -10,10 +10,11 @@
  * error — the sub-nav row itself is still live and correctly highlighted.
  */
 import { Link, useParams } from 'wouter';
-import { Cloud, GitBranch, KeyRound, Mail, Server, Settings as SettingsIcon, Users } from 'lucide-react';
+import { Cloud, GitBranch, Globe, KeyRound, Mail, Server, Settings as SettingsIcon, Users } from 'lucide-react';
 import { useMe } from '../hooks';
 import { Card, CardHeader, EmptyState, ICON_STROKE, PageHeader, PageWithRail } from '../components/ui';
 import GeneralSection from './settings/General';
+import DomainsSection from './settings/Domains';
 import GithubSection from './settings/GitHub';
 import CloudflareSection from './settings/Cloudflare';
 import MailSection from './settings/Mail';
@@ -30,6 +31,7 @@ interface SectionDef {
 
 const SECTIONS: SectionDef[] = [
   { key: 'general', href: '/settings/general', label: 'General', icon: SettingsIcon },
+  { key: 'domains', href: '/settings/domains', label: 'Domains', icon: Globe },
   { key: 'github', href: '/settings/github', label: 'GitHub', icon: GitBranch },
   { key: 'cloudflare', href: '/settings/cloudflare', label: 'Cloudflare', icon: Cloud },
   { key: 'mail', href: '/settings/mail', label: 'Mail', icon: Mail },
@@ -92,6 +94,8 @@ function SectionContent({ active }: { active: string }) {
   switch (active) {
     case 'general':
       return <GeneralSection />;
+    case 'domains':
+      return <DomainsSection />;
     case 'github':
       return <GithubSection />;
     case 'cloudflare':

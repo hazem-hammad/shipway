@@ -9,28 +9,27 @@
  * their own tables. Notifications are a per-project feature — there is no instance-wide notification
  * settings page any more.
  */
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'wouter';
-import { Bell, Copy, Globe, HeartPulse, Lock, Plus, Settings as SettingsIcon, Terminal, X } from 'lucide-react';
+import { Bell, Copy, HeartPulse, Lock, Plus, Settings as SettingsIcon, Terminal, X } from 'lucide-react';
 import {
   ApiError,
   cloneProject,
   patchProject,
   putProjectNotifications,
   testProjectNotifications,
-  updateProjectSubdomain,
   type DatabaseListItem,
   type NotifyEvent,
   type PatchProjectBody,
   type Project,
   type ProjectNotifications,
-  type SubdomainUpdateResponse,
 } from '../../api';
-import { useDatabases, useIsAdmin, useProject, useProjectNotifications, useSettings } from '../../hooks';
-import { Badge, Button, Card, CardHeader, Checkbox, Chip, Field, ICON_STROKE, Input, ReadOnlyNotice, Select, Skeleton, Toggle } from '../../components/ui';
+import { useDatabases, useProject, useProjectNotifications } from '../../hooks';
+import { Badge, Button, Card, CardHeader, Checkbox, Chip, Field, ICON_STROKE, Input, Select, Skeleton, Tabs } from '../../components/ui';
 import { slugify, SLUG_RE } from '../../lib/slug';
-import { projectHost } from '../../../../server/src/lib/domain.js';
+import { errorMessage, type ProvisionError, SaveRow, ToggleRow } from './form';
+import { AccessCard, DeployHookCard, LimitsCard, SourceCard, WebCard } from './Options';
 import { IDENTIFIER_RE, isReservedDbName } from '../../../../server/src/services/dbconn.js';
 
 const PHP_VERSIONS = ['8.1', '8.2', '8.3', '8.4'];
@@ -40,18 +39,17 @@ const DEFAULT_NODE_VERSION = '22';
 
 const RUNTIME_HINT = 'Changing this updates the server config immediately.';
 
-interface ProvisionError {
-  step: string;
-  detail: string;
-}
-
-function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback;
-}
+type GroupKey = 'general' | 'deploys' | 'website';
+const GROUPS: { id: GroupKey; label: string }[] = [
+  { id: 'general', label: 'General' },
+  { id: 'deploys', label: 'Deploys' },
+  { id: 'website', label: 'Website' },
+];
 
 export default function SettingsTab({ projectId }: { projectId: number }) {
   const projectQuery = useProject(projectId);
   const queryClient = useQueryClient();
+  const [active, setActive] = useState<GroupKey>('general');
 
   if (projectQuery.isPending) {
     return (
@@ -77,15 +75,29 @@ export default function SettingsTab({ projectId }: { projectId: number }) {
     await queryClient.invalidateQueries({ queryKey: ['projects'] });
   }
 
+  // Every group stays mounted, so looking at another one never throws away what was typed.
+  const group = (key: GroupKey) => `flex-col gap-5 ${active === key ? 'flex' : 'hidden'}`;
+
   return (
     <div className="flex flex-col gap-5">
-      <GeneralCard key={`general-${String(project.id)}`} project={project} onSaved={() => void handleSaved()} />
-      <DomainCard key={`domain-${String(project.id)}`} project={project} onSaved={() => void handleSaved()} />
-      <BuildRuntimeCard key={`build-${String(project.id)}`} project={project} onSaved={() => void handleSaved()} />
-      <HealthDeploysCard key={`health-${String(project.id)}`} project={project} onSaved={() => void handleSaved()} />
-      <NotificationsCard key={`notifications-${String(project.id)}`} projectId={project.id} />
-      <PasswordProtectionCard key={`auth-${String(project.id)}`} project={project} onSaved={() => void handleSaved()} />
-      <CloneCard key={`clone-${String(project.id)}`} project={project} />
+      <Tabs tabs={GROUPS} value={active} onChange={(id) => setActive(id as GroupKey)} />
+      <div className={group('general')}>
+        <GeneralCard key={`general-${String(project.id)}`} project={project} onSaved={() => void handleSaved()} />
+        <BuildRuntimeCard key={`build-${String(project.id)}`} project={project} onSaved={() => void handleSaved()} />
+        <SourceCard key={`source-${String(project.id)}`} project={project} />
+        <CloneCard key={`clone-${String(project.id)}`} project={project} />
+      </div>
+      <div className={group('deploys')}>
+        <HealthDeploysCard key={`health-${String(project.id)}`} project={project} onSaved={() => void handleSaved()} />
+        <LimitsCard key={`limits-${String(project.id)}`} project={project} />
+        <DeployHookCard key={`hook-${String(project.id)}`} project={project} />
+        <NotificationsCard key={`notifications-${String(project.id)}`} projectId={project.id} />
+      </div>
+      <div className={group('website')}>
+        <WebCard key={`web-${String(project.id)}`} project={project} />
+        <AccessCard key={`access-${String(project.id)}`} project={project} />
+        <PasswordProtectionCard key={`auth-${String(project.id)}`} project={project} onSaved={() => void handleSaved()} />
+      </div>
     </div>
   );
 }
@@ -282,43 +294,6 @@ function NotificationsForm({ projectId, config }: { projectId: number; config: P
 }
 
 // ---------------------------------------------------------------------------
-// Shared save row — error / 502 panel + the card's own Save button.
-// ---------------------------------------------------------------------------
-
-function SaveRow({
-  saving,
-  dirty,
-  error,
-  provisionError,
-}: {
-  saving: boolean;
-  dirty: boolean;
-  error: string | null;
-  provisionError: ProvisionError | null;
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      {error && (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      )}
-      {provisionError && (
-        <div className="rounded-xl bg-surface-2 px-4 py-3">
-          <p className="text-sm font-medium text-danger">Config refresh failed at {provisionError.step}</p>
-          <p className="mt-1 text-sm text-soft">{provisionError.detail}</p>
-        </div>
-      )}
-      <div>
-        <Button type="submit" loading={saving} disabled={!dirty || saving}>
-          Save
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // General — name, branch.
 // ---------------------------------------------------------------------------
 
@@ -373,179 +348,6 @@ function GeneralCard({ project, onSaved }: { project: Project; onSaved: () => vo
         <SaveRow saving={saving} dirty={dirty} error={error} provisionError={provisionError} />
       </form>
     </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Domain — the subdomain this project is served at, and moving it.
-// ---------------------------------------------------------------------------
-
-/**
- * Changes where the project answers: its DNS `A` record, its nginx `server_name`, and the domain
- * wherever it appears in the project's env all move together (`PATCH /api/projects/:id/subdomain`).
- *
- * Its own card rather than a field in General for two reasons. It is admin-only where General is
- * not, and it is the one setting here whose save breaks every existing link to the site — so what
- * is about to happen is spelled out before the button, and what DID happen is reported after it
- * instead of the card silently going clean. The project's slug is deliberately NOT what changes:
- * it stays the internal name of the app directory, the units and the logs.
- */
-function DomainCard({ project, onSaved }: { project: Project; onSaved: () => void }) {
-  const settingsQuery = useSettings();
-  const baseDomain = settingsQuery.data?.base_domain ?? null;
-  const canEdit = useIsAdmin();
-
-  const current = projectHost(project);
-  const [subdomain, setSubdomain] = useState(current);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [provisionError, setProvisionError] = useState<ProvisionError | null>(null);
-  const [result, setResult] = useState<SubdomainUpdateResponse | null>(null);
-
-  const trimmed = subdomain.trim();
-  const changed = trimmed !== current;
-  const valid = SLUG_RE.test(trimmed);
-  const shapeError = trimmed !== '' && !valid ? 'Lowercase letters, numbers and hyphens only.' : null;
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaving(true);
-    setError(null);
-    setProvisionError(null);
-    setResult(null);
-    try {
-      // `null` when it is being moved back to the slug — the server stores the default rather than a
-      // redundant copy of the slug, and sends back the row it settled on either way.
-      const response = await updateProjectSubdomain(project.id, trimmed === project.slug ? null : trimmed);
-      setResult(response);
-      setSubdomain(projectHost(response.project));
-      onSaved();
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 502) {
-        const payload = err.body as { step?: string; detail?: string } | undefined;
-        setProvisionError({ step: payload?.step ?? 'unknown', detail: payload?.detail ?? err.message });
-      } else {
-        setError(errorMessage(err, 'Could not move the project. Try again.'));
-      }
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Card>
-      <CardHeader
-        icon={<Globe size={20} strokeWidth={ICON_STROKE} />}
-        title="Domain"
-        description="The subdomain this project is served at. Changing it moves the DNS record and the nginx config."
-      />
-
-      <form onSubmit={(event) => void handleSubmit(event)} className="mt-5 flex max-w-[560px] flex-col gap-4" noValidate>
-        <Field
-          label="Subdomain"
-          hint={baseDomain ? (valid ? `${trimmed}.${baseDomain}` : `<subdomain>.${baseDomain}`) : 'Set a base domain in Settings > General first.'}
-          error={shapeError ?? undefined}
-        >
-          <Input mono required disabled={!canEdit} value={subdomain} onChange={(event) => setSubdomain(event.target.value)} />
-        </Field>
-
-        {changed && valid && (
-          <div className="rounded-xl bg-surface-2 px-4 py-3 text-sm text-soft">
-            <p className="text-ink">Saving will:</p>
-            <ul className="mt-2 flex flex-col gap-1.5">
-              <li className="flex gap-2">
-                <span aria-hidden>&bull;</span>
-                <span>
-                  Point {baseDomain ? <Chip>{`${trimmed}.${baseDomain}`}</Chip> : <span className="text-ink">the new subdomain</span>} at this server and
-                  remove the record for {baseDomain ? <Chip>{`${current}.${baseDomain}`}</Chip> : <span className="text-ink">the old one</span>}
-                </span>
-              </li>
-              <li className="flex gap-2">
-                <span aria-hidden>&bull;</span>
-                <span>Rewrite the old domain wherever it appears in this project&rsquo;s environment variables, and restart what is running</span>
-              </li>
-              <li className="flex gap-2">
-                <span aria-hidden>&bull;</span>
-                <span>
-                  Break every existing link to the old address. The project&rsquo;s name on this server &mdash; <Chip>{project.slug}</Chip> &mdash; does
-                  not change.
-                </span>
-              </li>
-            </ul>
-          </div>
-        )}
-
-        {result && <MoveSummary result={result} />}
-
-        {error && (
-          <p role="alert" className="text-sm text-danger">
-            {error}
-          </p>
-        )}
-        {provisionError && (
-          <div className="rounded-xl bg-surface-2 px-4 py-3">
-            <p className="text-sm font-medium text-danger">Move failed at {provisionError.step}</p>
-            <p className="mt-1 text-sm text-soft">{provisionError.detail}</p>
-            <p className="mt-1 text-sm text-soft">The project is still on its old subdomain &mdash; nothing was changed.</p>
-          </div>
-        )}
-
-        {canEdit ? (
-          <div>
-            <Button type="submit" loading={saving} disabled={!changed || !valid || saving}>
-              Move project
-            </Button>
-          </div>
-        ) : (
-          <ReadOnlyNotice can="change a project's subdomain" />
-        )}
-      </form>
-    </Card>
-  );
-}
-
-/** What the move actually did on the host — reported rather than assumed, because two parts of it
- *  are conditional: DNS is skipped entirely when Cloudflare isn't configured, and the env rewrite
- *  only happens when the old domain was in there. */
-function MoveSummary({ result }: { result: SubdomainUpdateResponse }) {
-  const { move } = result;
-  return (
-    <div className="flex flex-col gap-2 rounded-xl bg-surface-2 px-4 py-3 text-sm text-soft">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="ok">Moved</Badge>
-        <span>
-          Now serving <Chip>{move.domain}</Chip>
-        </span>
-      </div>
-      <ul className="flex flex-col gap-1.5">
-        <li className="flex gap-2">
-          <span aria-hidden>&bull;</span>
-          <span>
-            {!move.dnsAttempted
-              ? 'DNS was skipped — no Cloudflare credentials are configured, so point the record at this server yourself.'
-              : move.created
-                ? `DNS record created${move.oldRecordRemoved ? `, and the one for ${move.previousDomain} removed` : ''}.`
-                : `A DNS record for ${move.domain} already existed${move.oldRecordRemoved ? `, and the one for ${move.previousDomain} was removed` : ''}.`}
-          </span>
-        </li>
-        <li className="flex gap-2">
-          <span aria-hidden>&bull;</span>
-          <span>
-            {result.envRewritten
-              ? result.envApplied
-                ? 'The domain was updated in the environment variables and pushed to the running release.'
-                : 'The domain was updated in the environment variables; it reaches the app on the next deploy.'
-              : 'The old domain did not appear in the environment variables, so nothing there changed.'}
-          </span>
-        </li>
-      </ul>
-      {move.staleRecordWarning && (
-        <p role="alert" className="text-danger">
-          {move.staleRecordWarning}
-        </p>
-      )}
-      <p>DNS can take a few minutes to propagate.</p>
-    </div>
   );
 }
 
@@ -854,28 +656,6 @@ function PasswordProtectionCard({ project, onSaved }: { project: Project; onSave
   );
 }
 
-function ToggleRow({
-  label,
-  description,
-  checked,
-  onChange,
-}: {
-  label: string;
-  description: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}): ReactNode {
-  return (
-    <div className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-ink">{label}</p>
-        <p className="mt-0.5 text-[13px] text-soft">{description}</p>
-      </div>
-      <Toggle checked={checked} onChange={onChange} aria-label={label} />
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Clone — a second copy of this project, on its own subdomain, with its own data.
 // ---------------------------------------------------------------------------
@@ -919,11 +699,11 @@ function dbNameError(name: string): string | null {
 function CloneCard({ project }: { project: Project }) {
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
-  const settingsQuery = useSettings();
   const databasesQuery = useDatabases();
 
   const linkedDatabases = databasesQuery.data?.filter((database) => database.projectId === project.id) ?? [];
-  const baseDomain = settingsQuery.data?.base_domain ?? null;
+  // The clone is under the same base domain as this project.
+  const baseDomain = project.builtInDomain?.replace(/^[^.]+\./, '') ?? null;
 
   const [name, setName] = useState(`${project.name} copy`);
   const [slug, setSlug] = useState(`${project.slug}-copy`);

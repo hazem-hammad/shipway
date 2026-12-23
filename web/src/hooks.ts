@@ -2,6 +2,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import {
   apiFetch,
   fetchAuditConfig,
+  fetchBaseDomains,
   fetchCronJobs,
   fetchDatabases,
   fetchDbConnections,
@@ -17,7 +18,10 @@ import {
   fetchInvite,
   fetchMailConfig,
   fetchMe,
+  fetchProjectDomains,
+  fetchProjectLogs,
   fetchProjectNotifications,
+  fetchProjectProcess,
   fetchOverview,
   fetchProject,
   fetchProjectEnv,
@@ -34,6 +38,7 @@ import {
   verifyCloudflare,
   type ApiToken,
   type AuditConfig,
+  type BaseDomains,
   type CloudflareVerifyResult,
   type CronJobsResponse,
   type DatabaseListItem,
@@ -50,7 +55,10 @@ import {
   type ProjectNotifications,
   type Overview,
   type Project,
+  type ProjectDomains,
   type ProjectListItem,
+  type ProjectLogs,
+  type ProjectProcess,
   type Role,
   type ServerStats,
   type ServicesInfo,
@@ -314,4 +322,37 @@ export function useProjectNotifications(projectId: number): UseQueryResult<Proje
 
 export function useAuditConfig(): UseQueryResult<AuditConfig> {
   return useQuery({ queryKey: ['audit-config'], queryFn: fetchAuditConfig });
+}
+
+// ---- Domains, logs and process ----
+
+/** Polls while a certificate is being made, and stops once every domain has settled. */
+export function useBaseDomains(): UseQueryResult<BaseDomains> {
+  return useQuery({
+    queryKey: ['domains'],
+    queryFn: fetchBaseDomains,
+    refetchInterval: (query) => (query.state.data?.others.some((domain) => domain.status === 'pending') ? 3_000 : false),
+  });
+}
+
+export function useProjectDomains(projectId: number): UseQueryResult<ProjectDomains> {
+  return useQuery({
+    queryKey: ['project-domains', projectId],
+    queryFn: () => fetchProjectDomains(projectId),
+    refetchInterval: (query) => (query.state.data?.domains.some((domain) => domain.status === 'pending') ? 3_000 : false),
+  });
+}
+
+export function useProjectLogs(projectId: number, source: string | undefined, lines: number): UseQueryResult<ProjectLogs> {
+  return useQuery({
+    queryKey: ['project-logs', projectId, source ?? null, lines],
+    queryFn: () => fetchProjectLogs(projectId, source, lines),
+    refetchInterval: 5_000,
+    // Keeps the old lines on screen while another log loads, but never another project's.
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === projectId ? previous : undefined),
+  });
+}
+
+export function useProjectProcess(projectId: number): UseQueryResult<ProjectProcess> {
+  return useQuery({ queryKey: ['project-process', projectId], queryFn: () => fetchProjectProcess(projectId), refetchInterval: 10_000 });
 }

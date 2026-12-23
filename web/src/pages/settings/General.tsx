@@ -64,7 +64,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
     event.preventDefault();
     setError(null);
     const missing = [
-      !baseDomain.trim() && 'Base domain',
+      !baseDomain.trim() && 'Main domain',
       !serverIp.trim() && 'Server IP',
       !acmeEmail.trim() && 'ACME email',
     ].filter((label): label is string => Boolean(label));
@@ -86,7 +86,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
 
   return (
     <form onSubmit={(event) => void handleSubmit(event)} className="flex max-w-[640px] flex-col gap-6" noValidate>
-      <Field label="Base domain" hint="Projects deploy to <slug>.<this domain>.">
+      <Field label="Main domain" hint="This dashboard is at ship.<this domain>. More domains are added in Settings > Domains.">
         <Input mono required disabled={!canEdit} value={baseDomain} onChange={(event) => change(setBaseDomain)(event.target.value)} />
       </Field>
       <Field label="Server IP" hint="The public IPv4 address this server is reachable at.">

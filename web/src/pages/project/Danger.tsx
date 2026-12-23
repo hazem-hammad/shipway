@@ -14,8 +14,7 @@ import { useState } from 'react';
 import { useLocation } from 'wouter';
 import { Trash2 } from 'lucide-react';
 import { ApiError, deleteProject, type Project, type UndroppedDatabase } from '../../api';
-import { useDatabases, useIsAdmin, useProject, useSettings } from '../../hooks';
-import { projectDomain } from '../../../../server/src/lib/domain.js';
+import { useDatabases, useIsAdmin, useProject } from '../../hooks';
 import { Button, Card, CardHeader, Chip, ICON_STROKE, Input, ReadOnlyNotice, Skeleton } from '../../components/ui';
 
 export default function DangerTab({ projectId }: { projectId: number }) {
@@ -37,7 +36,6 @@ export default function DangerTab({ projectId }: { projectId: number }) {
 
 function DangerPanel({ project }: { project: Project }) {
   const [, navigate] = useLocation();
-  const settingsQuery = useSettings();
   // Every database, filtered to this project's — the same list the Databases page shows, so the
   // names here are exactly the ones that will be dropped.
   const databasesQuery = useDatabases();
@@ -51,8 +49,7 @@ function DangerPanel({ project }: { project: Project }) {
   const [error, setError] = useState<string | null>(null);
   const [undropped, setUndropped] = useState<UndroppedDatabase[] | null>(null);
 
-  const baseDomain = settingsQuery.data?.base_domain ?? null;
-  const domain = baseDomain ? projectDomain(project, baseDomain) : null;
+  const domain = project.domain;
   const linkedDatabases = databasesQuery.data?.filter((database) => database.projectId === project.id) ?? [];
 
   const canDelete = canEdit && confirmText === project.slug && !deleting;

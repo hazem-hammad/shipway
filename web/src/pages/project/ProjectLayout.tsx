@@ -12,10 +12,13 @@ import { Link, Route, Switch, useLocation, useParams } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ExternalLink, GitBranch } from 'lucide-react';
 import { ApiError, deployProject, type DeploymentStatus, type Project, type ProjectType } from '../../api';
-import { useDeployments, useProject, useSettings } from '../../hooks';
+import { useDeployments, useProject } from '../../hooks';
 import { Button, Card, EmptyState, ICON_STROKE, Skeleton, StatusDot, type StatusDotStatus } from '../../components/ui';
 import DeploymentsTab from './Deployments';
 import DeploymentLogPage from './DeploymentLog';
+import DomainsTab from './Domains';
+import LogsTab from './Logs';
+import { MaintenanceBadge } from './Options';
 import SettingsTab from './Settings';
 import EnvEditorTab from './EnvEditor';
 import DatabaseTab from './Database';
@@ -24,7 +27,7 @@ import WorkersTab from './Workers';
 import CronTab from './Cron';
 import SmtpTab from './Smtp';
 import DangerTab from './Danger';
-import { projectDomain, projectHost } from '../../../../server/src/lib/domain.js';
+import { projectHost } from '../../../../server/src/lib/domain.js';
 
 const DOT_STATUS_BY_DEPLOY: Record<DeploymentStatus, StatusDotStatus> = {
   queued: 'warn',
@@ -35,7 +38,7 @@ const DOT_STATUS_BY_DEPLOY: Record<DeploymentStatus, StatusDotStatus> = {
   canceled: 'idle',
 };
 
-type TabKey = 'deployments' | 'settings' | 'environment' | 'database' | 'scripts' | 'workers' | 'cron' | 'smtp' | 'danger';
+type TabKey = 'deployments' | 'logs' | 'domains' | 'settings' | 'environment' | 'database' | 'scripts' | 'workers' | 'cron' | 'smtp' | 'danger';
 
 interface TabDef {
   key: TabKey;
@@ -45,6 +48,8 @@ interface TabDef {
 
 const TABS: TabDef[] = [
   { key: 'deployments', href: '/', label: 'Deployments' },
+  { key: 'logs', href: '/logs', label: 'Logs' },
+  { key: 'domains', href: '/domains', label: 'Domains' },
   { key: 'settings', href: '/settings', label: 'Settings' },
   { key: 'environment', href: '/environment', label: 'Environment' },
   { key: 'database', href: '/database', label: 'Database' },
@@ -93,7 +98,6 @@ export default function ProjectLayout() {
   const queryClient = useQueryClient();
 
   const projectQuery = useProject(projectId);
-  const settingsQuery = useSettings();
   // Shares its query key ("deployments", projectId) with the Deployments tab's own useDeployments
   // call, so this doesn't add a second network round trip once that tab has been visited.
   const deploymentsQuery = useDeployments(projectId);
@@ -137,7 +141,6 @@ export default function ProjectLayout() {
   const project = projectQuery.data;
   const latestStatus = deploymentsQuery.data?.[0]?.status ?? null;
   const dotStatus: StatusDotStatus = latestStatus ? DOT_STATUS_BY_DEPLOY[latestStatus] : 'idle';
-  const baseDomain = settingsQuery.data?.base_domain ?? null;
 
   return (
     <div>
@@ -155,16 +158,17 @@ export default function ProjectLayout() {
             <div className="flex flex-wrap items-center gap-2.5">
               <StatusDot status={dotStatus} />
               <h1 className="truncate text-2xl font-semibold text-ink">{project.name}</h1>
+              <MaintenanceBadge project={project} />
             </div>
 
-            {baseDomain ? (
+            {project.domain ? (
               <a
-                href={`https://${projectDomain(project, baseDomain)}`}
+                href={`https://${project.domain}`}
                 target="_blank"
                 rel="noreferrer noopener"
                 className="mt-1.5 inline-flex w-fit items-center gap-1.5 font-mono text-sm text-soft transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
-                {projectDomain(project, baseDomain)}
+                {project.domain}
                 <ExternalLink size={13} strokeWidth={ICON_STROKE} aria-hidden />
               </a>
             ) : (
@@ -201,6 +205,12 @@ export default function ProjectLayout() {
         <Switch>
           <Route path="/deployments/:deployId">
             {(params) => <DeploymentLogPage deploymentId={Number(params.deployId)} />}
+          </Route>
+          <Route path="/logs">
+            <LogsTab projectId={projectId} />
+          </Route>
+          <Route path="/domains">
+            <DomainsTab projectId={projectId} />
           </Route>
           <Route path="/settings">
             <SettingsTab projectId={projectId} />

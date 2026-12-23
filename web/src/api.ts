@@ -1,3 +1,25 @@
+/** Mirrors `server/src/lib/projectoptions.ts`, which also holds the limits and defaults. */
+export interface ProjectOptions {
+  rootDir: string;
+  watchPaths: string[];
+  releasesToKeep: number;
+  healthTries: number;
+  healthIntervalSec: number;
+  startTimeoutSec: number;
+  maxUploadMb: number;
+  requestTimeoutSec: number | null;
+  redirects: { from: string; to: string; permanent: boolean }[];
+  allowedIps: string[];
+  noindex: boolean;
+  securityHeaders: boolean;
+  spaFallback: boolean;
+  maintenance: boolean;
+  maintenanceMessage: string;
+  memoryMaxMb: number | null;
+  cpuQuotaPct: number | null;
+  stopTimeoutSec: number | null;
+}
+
 /**
  * Thrown by `apiFetch` for any non-2xx response. `message` is taken from the response body's
  * `error` field when present (every route in `server/src/routes` responds `{ error: string }` on
@@ -330,6 +352,13 @@ export interface Project {
   /** Which folder the project is filed under (`Folder.id`), or `null` for ungrouped. Grouping only
    * — it has no bearing on who can see the project. */
   folderId: number | null;
+  /** The base domain its built-in address is under; `null` is the main one. */
+  baseDomainId: number | null;
+  options: ProjectOptions;
+  hasDeployHook: boolean;
+  /** The address to show and link to; `null` until the main domain is set. */
+  domain: string | null;
+  builtInDomain: string | null;
   createdAt: number;
 }
 
@@ -362,6 +391,8 @@ export interface CreateProjectBody {
   postDeployScript?: string;
   healthCheckPath?: string | null;
   autoDeploy?: boolean;
+  /** `null` is the main domain; omitted uses the default for new projects. */
+  baseDomainId?: number | null;
   /** Files the project into a folder as it is created; omitted (or null) leaves it ungrouped. */
   folderId?: number | null;
 }
@@ -418,6 +449,8 @@ export interface PatchProjectBody {
   authPassword?: string;
   /** `null` takes the project out of whatever folder it is in. */
   folderId?: number | null;
+  /** Only the options being changed. */
+  options?: Partial<ProjectOptions>;
 }
 
 export function patchProject(id: number, body: PatchProjectBody): Promise<Project> {
@@ -486,8 +519,8 @@ export interface SubdomainUpdateResponse {
  * Moves the project to `subdomain` — DNS record, nginx vhost and the domain in its env all follow.
  * `null` moves it back to its slug. The slug itself never changes.
  */
-export function updateProjectSubdomain(id: number, subdomain: string | null): Promise<SubdomainUpdateResponse> {
-  return apiFetch<SubdomainUpdateResponse>(`/api/projects/${String(id)}/subdomain`, { method: 'PATCH', body: { subdomain } });
+export function updateProjectSubdomain(id: number, subdomain: string | null, baseDomainId: number | null): Promise<SubdomainUpdateResponse> {
+  return apiFetch<SubdomainUpdateResponse>(`/api/projects/${String(id)}/subdomain`, { method: 'PATCH', body: { subdomain, baseDomainId } });
 }
 
 /** A database the project owned that could NOT be dropped — it is still on the engine and needs
@@ -1284,4 +1317,134 @@ export function resolveGithubInstallation(installationId?: number): Promise<{ in
     method: 'POST',
     ...(installationId === undefined ? {} : { body: { installationId } }),
   });
+}
+
+// ---------------------------------------------------------------------------
+// Domains (`server/src/routes/domains.ts`)
+// ---------------------------------------------------------------------------
+
+export type DomainState = 'pending' | 'active' | 'failed';
+/** `redirect` sends visitors on to the project's main address. */
+export type DomainMode = 'serve' | 'redirect';
+
+export interface BaseDomain {
+  id: number;
+  name: string;
+  status: DomainState;
+  error: string | null;
+  hasOwnToken: boolean;
+  projects: number;
+  certExpiresAt: number | null;
+}
+
+export interface BaseDomains {
+  serverIp: string | null;
+  /** The base domain of new projects; `null` is the main one. */
+  defaultId: number | null;
+  main: { name: string; projects: number; certExpiresAt: number | null } | null;
+  others: BaseDomain[];
+}
+
+export function fetchBaseDomains(): Promise<BaseDomains> {
+  return apiFetch<BaseDomains>('/api/domains');
+}
+
+export function addBaseDomain(body: { name: string; token?: string }): Promise<BaseDomain> {
+  return apiFetch<BaseDomain>('/api/domains', { method: 'POST', body });
+}
+
+export function retryBaseDomain(id: number, token?: string): Promise<BaseDomain> {
+  return apiFetch<BaseDomain>(`/api/domains/${String(id)}/retry`, { method: 'POST', body: token ? { token } : {} });
+}
+
+export function setDefaultBaseDomain(id: number | null): Promise<{ defaultId: number | null }> {
+  return apiFetch('/api/domains/default', { method: 'PUT', body: { id } });
+}
+
+export function removeBaseDomain(id: number): Promise<void> {
+  return apiFetch<void>(`/api/domains/${String(id)}`, { method: 'DELETE' });
+}
+
+export interface ProjectDomain {
+  id: number;
+  host: string;
+  mode: DomainMode;
+  isMain: boolean;
+  status: DomainState;
+  error: string | null;
+  /** `manual`: Shipway cannot edit this domain's DNS, so its record is made by hand. */
+  dnsRecord: 'created' | 'existing' | 'manual';
+  certExpiresAt: number | null;
+}
+
+export interface ProjectDomains {
+  serverIp: string | null;
+  main: string | null;
+  builtIn: { host: string | null; baseDomain: string | null; mode: DomainMode };
+  domains: ProjectDomain[];
+}
+
+export type ProjectDomainsChange = ProjectDomains & { envRewritten?: boolean };
+type DomainChange = { main: true } | { mode: DomainMode };
+
+export function fetchProjectDomains(projectId: number): Promise<ProjectDomains> {
+  return apiFetch<ProjectDomains>(`/api/projects/${String(projectId)}/domains`);
+}
+
+export function addProjectDomain(projectId: number, body: { host: string; mode: DomainMode }): Promise<ProjectDomains> {
+  return apiFetch<ProjectDomains>(`/api/projects/${String(projectId)}/domains`, { method: 'POST', body });
+}
+
+export function changeBuiltInDomain(projectId: number, body: DomainChange): Promise<ProjectDomainsChange> {
+  return apiFetch<ProjectDomainsChange>(`/api/projects/${String(projectId)}/domains/built-in`, { method: 'PATCH', body });
+}
+
+export function changeProjectDomain(projectId: number, id: number, body: DomainChange): Promise<ProjectDomainsChange> {
+  return apiFetch<ProjectDomainsChange>(`/api/projects/${String(projectId)}/domains/${String(id)}`, { method: 'PATCH', body });
+}
+
+export function retryProjectDomain(projectId: number, id: number): Promise<ProjectDomainsChange> {
+  return apiFetch<ProjectDomainsChange>(`/api/projects/${String(projectId)}/domains/${String(id)}/retry`, { method: 'POST' });
+}
+
+export function removeProjectDomain(projectId: number, id: number): Promise<ProjectDomainsChange> {
+  return apiFetch<ProjectDomainsChange>(`/api/projects/${String(projectId)}/domains/${String(id)}`, { method: 'DELETE' });
+}
+
+// ---------------------------------------------------------------------------
+// Logs, process and deploy hook (`server/src/routes/runtime.ts`)
+// ---------------------------------------------------------------------------
+
+export interface ProjectLogs {
+  sources: { id: string; label: string }[];
+  source: string;
+  content: string;
+  problem: string | null;
+}
+
+export function fetchProjectLogs(projectId: number, source: string | undefined, lines: number): Promise<ProjectLogs> {
+  const query = new URLSearchParams({ lines: String(lines), ...(source ? { source } : {}) });
+  return apiFetch<ProjectLogs>(`/api/projects/${String(projectId)}/logs?${query.toString()}`);
+}
+
+export type ProcessAction = 'start' | 'stop' | 'restart';
+/** `null` for a project without a process of its own (php, static). */
+export interface ProjectProcess {
+  status: 'active' | 'inactive' | 'failed' | 'unknown' | null;
+}
+
+export function fetchProjectProcess(projectId: number): Promise<ProjectProcess> {
+  return apiFetch<ProjectProcess>(`/api/projects/${String(projectId)}/process`);
+}
+
+export function projectProcessAction(projectId: number, action: ProcessAction): Promise<ProjectProcess> {
+  return apiFetch<ProjectProcess>(`/api/projects/${String(projectId)}/process/${action}`, { method: 'POST' });
+}
+
+export function createDeployHook(projectId: number): Promise<{ path: string }> {
+  return apiFetch<{ path: string }>(`/api/projects/${String(projectId)}/deploy-hook`, { method: 'POST' });
+}
+
+export function removeDeployHook(projectId: number): Promise<void> {
+  return apiFetch<void>(`/api/projects/${String(projectId)}/deploy-hook`, { method: 'DELETE' });
 }

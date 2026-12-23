@@ -35,9 +35,8 @@ import {
   type ProjectListItem,
   type ProjectType,
 } from '../api';
-import { useFolders, useIsAdmin, useProjects, useSettings } from '../hooks';
+import { useFolders, useIsAdmin, useProjects } from '../hooks';
 import { formatRelativeTime, shortSha } from '../lib/format';
-import { projectDomain } from '../../../server/src/lib/domain.js';
 import {
   Badge,
   Button,
@@ -310,7 +309,6 @@ function applyView(projects: ProjectListItem[], view: View): ProjectListItem[] {
 
 export default function ProjectsPage() {
   const projectsQuery = useProjects();
-  const settingsQuery = useSettings();
   const foldersQuery = useFolders();
   const isAdmin = useIsAdmin();
   const queryClient = useQueryClient();
@@ -330,7 +328,6 @@ export default function ProjectsPage() {
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmingFolderDelete, setConfirmingFolderDelete] = useState(false);
 
-  const baseDomain = settingsQuery.data?.base_domain ?? null;
   const deletedSlug = new URLSearchParams(search).get('deleted');
   const view = parseView(search);
 
@@ -753,7 +750,6 @@ export default function ProjectsPage() {
                 <ProjectRow
                   key={project.id}
                   project={project}
-                  baseDomain={baseDomain}
                   folders={folders}
                   folderBusy={folderBusy}
                   deploying={deployingId === project.id}
@@ -852,7 +848,6 @@ function ProjectsTableShell({
  */
 function ProjectRow({
   project,
-  baseDomain,
   folders,
   folderBusy,
   deploying,
@@ -860,7 +855,6 @@ function ProjectRow({
   onMove,
 }: {
   project: ProjectListItem;
-  baseDomain: string | null;
   folders: Folder[];
   folderBusy: boolean;
   deploying: boolean;
@@ -882,15 +876,15 @@ function ProjectRow({
             >
               {project.name}
             </Link>
-            {baseDomain ? (
+            {project.domain ? (
               <a
-                href={`https://${projectDomain(project, baseDomain)}`}
+                href={`https://${project.domain}`}
                 target="_blank"
                 rel="noreferrer noopener"
                 className="mt-0.5 inline-flex w-fit max-w-full items-center gap-1 font-mono text-xs text-soft transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <span className="truncate">
-                  {projectDomain(project, baseDomain)}
+                  {project.domain}
                 </span>
                 <ExternalLink size={11} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0" />
               </a>
