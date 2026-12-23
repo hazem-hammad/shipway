@@ -15,6 +15,7 @@ import { DeployQueue, type DeployQueueDeps } from './deploy/queue.js';
 import type { DeployLogger } from './deploy/logger.js';
 import { runDeploy, type PipelineDeps } from './deploy/pipeline.js';
 import { makeRunShell } from './deploy/runshell.js';
+import { authenticateApiToken, bearerCredential, tokenRefusal } from './lib/apitokens.js';
 import { SecretBox } from './lib/secretbox.js';
 import { auditRoutes } from './routes/audit.js';
 import { authRoutes } from './routes/auth.js';
@@ -29,6 +30,7 @@ import { overviewRoutes } from './routes/overview.js';
 import { projectRoutes } from './routes/projects.js';
 import { serverRoutes } from './routes/server.js';
 import { settingsRoutes } from './routes/settings.js';
+import { tokenRoutes } from './routes/tokens.js';
 import { userRoutes } from './routes/users.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import { workerRoutes } from './routes/workers.js';
@@ -412,11 +414,29 @@ export async function buildApp(
   // `@fastify/websocket` registration above for why it must come first): the onRequest hook runs
   // before the upgrade completes, so an unauthenticated client gets a 401 HTTP response — and the
   // connection is actually closed afterward — instead of a successful upgrade.
+  //
+  // A request with `Authorization: Bearer` is judged by that token alone, never by a cookie sent
+  // along with it, and the token is never turned into a session. See `lib/apitokens.ts`.
+  app.decorateRequest('apiToken', null);
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api/')) return;
 
     const path = request.url.split('?')[0]!;
     if (isPublicApiPath(path)) return;
+
+    const credential = bearerCredential(request.headers.authorization);
+    if (credential !== null) {
+      const token = authenticateApiToken(app.db, credential);
+      if (!token) {
+        return reply.code(401).header('www-authenticate', 'Bearer').send({ error: 'invalid or revoked token' });
+      }
+      const refusal = tokenRefusal(token.scope, request.method, request.routeOptions.url);
+      if (refusal) {
+        return reply.code(403).send({ error: refusal });
+      }
+      request.apiToken = token;
+      return;
+    }
 
     if (request.session.get('userId') === undefined) {
       reply.code(401).send({ error: 'unauthorized' });
@@ -429,6 +449,7 @@ export async function buildApp(
 
   await app.register(authRoutes);
   await app.register(userRoutes);
+  await app.register(tokenRoutes);
   await app.register(settingsRoutes);
   await app.register(cloudflareRoutes);
   await app.register(mailRoutes);

@@ -103,7 +103,7 @@ function build0001StateDb(dbPath: string): Database.Database {
   fs.copyFileSync(path.join(MIGRATIONS_FOLDER, 'meta/0000_snapshot.json'), path.join(legacyDir, 'meta/0000_snapshot.json'));
   fs.copyFileSync(path.join(MIGRATIONS_FOLDER, 'meta/0001_snapshot.json'), path.join(legacyDir, 'meta/0001_snapshot.json'));
   const journal = JSON.parse(fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8')) as { entries: { tag: string }[] };
-  journal.entries = journal.entries.filter((e) => e.tag !== '0002_notification_channel_type_target');
+  journal.entries = journal.entries.filter((e) => ['0000_clever_nick_fury', '0001_overconfident_karen_page'].includes(e.tag));
   fs.writeFileSync(path.join(legacyDir, 'meta/_journal.json'), JSON.stringify(journal));
 
   const client = new Database(dbPath);

@@ -189,6 +189,15 @@ function toPublicProject(project: ProjectRow): Omit<ProjectRow, 'envEncrypted' |
   return rest;
 }
 
+/**
+ * What an API token sees of a project: the public shape without its credentials. `notifyWebhookUrl`
+ * is a secret address, and `repoUrl` may carry a password (see `REPO_URL_RE`).
+ */
+function toTokenProject(project: ProjectRow) {
+  const { notifyWebhookUrl, repoUrl, ...rest } = toPublicProject(project);
+  return { ...rest, repoUrl: repoUrl && repoUrl.replace(/^(https?:\/\/)[^/?#]*@/i, '$1') };
+}
+
 function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -202,7 +211,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     return { db: app.db, cfg: app.cfg, sysops: app.sysops, dns: app.dns() };
   }
 
-  app.get('/api/projects', async () => {
+  app.get('/api/projects', async (request) => {
     const all = app.db.select().from(projects).all();
 
     return all.map((project) => {
@@ -215,7 +224,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
           .limit(1)
           .get() ?? null;
 
-      return { ...toPublicProject(project), lastDeployment };
+      return { ...(request.apiToken ? toTokenProject(project) : toPublicProject(project)), lastDeployment };
     });
   });
 
@@ -319,7 +328,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(404).send({ error: 'project not found' });
     }
 
-    return toPublicProject(project);
+    return request.apiToken ? toTokenProject(project) : toPublicProject(project);
   });
 
   app.patch('/api/projects/:id', async (request, reply) => {

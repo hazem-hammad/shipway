@@ -32,6 +32,27 @@ export const users = sqliteTable('users', {
     .$defaultFn(() => Date.now()),
 });
 
+/** A person's API tokens (see `lib/apitokens.ts`). Only the SHA-256 of a token is kept; `hint` is its
+ * last 4 characters, so people can tell their tokens apart. Removing the user removes the tokens. */
+export const apiTokens = sqliteTable(
+  'api_tokens',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    scope: text('scope', { enum: ['read', 'deploy'] }).notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    hint: text('hint').notNull(),
+    lastUsedAt: integer('last_used_at', { mode: 'number' }),
+    createdAt: integer('created_at', { mode: 'number' })
+      .notNull()
+      .$defaultFn(() => Date.now()),
+  },
+  (table) => [index('api_tokens_user_id_idx').on(table.userId)],
+);
+
 /**
  * Generic key/value store. `value` is always a JSON-encoded string produced
  * by `setSetting`/read by `getSetting` (see ./settings.ts). Known keys per

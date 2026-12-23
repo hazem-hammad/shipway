@@ -19,6 +19,7 @@ The whole point of Shipway versus a general-purpose PaaS is that it is fast, sma
 - **Per-project SMTP** with Mailpit as the default catch-all inbox, or a project's own SMTP credentials.
 - **Instance mail**: a separate SMTP configuration (Settings > Mail) Shipway itself uses to email invite links and route notification events to an address, with a test-send to confirm it before relying on it.
 - **Team roles and invite links**: Owner, Admin, and Member roles enforced server-side; adding someone to the team is a copyable invite link, emailed automatically too once instance mail is configured, so no email infrastructure is required to get started.
+- **API tokens**: Settings > API tokens makes a token another tool sends as `Authorization: Bearer <token>`. It acts as the person who made it, either read only (projects, deployments, logs) or deploy (also deploy, roll back, cancel). It never reaches environment variables, database passwords, settings or other tokens.
 - **Notification channels and event matrix**: named delivery channels (Slack/Discord/Telegram-compatible webhooks, Microsoft Teams, or email) subscribed per event (deploy failed/succeeded/canceled/rolled back, service down/recovered), with test-send from the dashboard.
 - **Audit log**: every mutating action is recorded with actor, action, and target, filterable by category and searchable, with configurable retention and automatic purge.
 - **Light and dark theme**, following the system preference by default with a manual toggle.

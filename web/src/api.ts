@@ -744,6 +744,37 @@ export function deleteUser(id: number): Promise<void> {
   return apiFetch<void>(`/api/users/${String(id)}`, { method: 'DELETE' });
 }
 
+// ---- API tokens (the signed-in person's own) ----
+
+export type TokenScope = 'read' | 'deploy';
+
+export interface ApiToken {
+  id: number;
+  name: string;
+  scope: TokenScope;
+  /** The last 4 characters of the token. */
+  hint: string;
+  lastUsedAt: number | null;
+  createdAt: number;
+}
+
+/** `token` is only ever returned here; it cannot be read again later. */
+export interface CreatedApiToken extends ApiToken {
+  token: string;
+}
+
+export function fetchApiTokens(): Promise<ApiToken[]> {
+  return apiFetch<ApiToken[]>('/api/tokens');
+}
+
+export function createApiToken(body: { name: string; scope: TokenScope }): Promise<CreatedApiToken> {
+  return apiFetch<CreatedApiToken>('/api/tokens', { method: 'POST', body });
+}
+
+export function revokeApiToken(id: number): Promise<void> {
+  return apiFetch<void>(`/api/tokens/${String(id)}`, { method: 'DELETE' });
+}
+
 // ---- Notifications (delivery channels + event matrix) ----
 
 export type NotifyEvent = 'deploy_failed' | 'deploy_succeeded' | 'deploy_canceled' | 'deploy_rolled_back' | 'service_down' | 'service_recovered';

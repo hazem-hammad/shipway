@@ -1,8 +1,9 @@
 import { and, desc, eq } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import * as fs from 'node:fs';
 import { z } from 'zod';
 import { deployments, projects } from '../db/schema.js';
+import { currentUserId } from '../lib/apitokens.js';
 import { getActor, recordAudit } from '../services/audit.js';
 
 const projectIdParamsSchema = z.object({ id: z.coerce.number().int() });
@@ -25,6 +26,11 @@ function readLogFile(logPath: string | null): string {
     return '';
   }
   return fs.readFileSync(logPath, 'utf8');
+}
+
+/** Names the API token in an audit row's `meta`, so a program's deploys can be told from a person's. */
+function viaToken(request: FastifyRequest): { apiToken?: string } {
+  return request.apiToken ? { apiToken: request.apiToken.name } : {};
 }
 
 type DeploymentRow = typeof deployments.$inferSelect;
@@ -99,8 +105,8 @@ export async function deploymentRoutes(app: FastifyInstance): Promise<void> {
 
     const deploymentId = app.queue.enqueue({ projectId: project.id, trigger: 'manual' });
 
-    const actor = getActor(app.db, request.session.get('userId'));
-    recordAudit(app.db, { ...actor, action: 'deploy.trigger', targetType: 'project', targetName: project.slug, meta: { trigger: 'manual', deploymentId } });
+    const actor = getActor(app.db, currentUserId(request));
+    recordAudit(app.db, { ...actor, action: 'deploy.trigger', targetType: 'project', targetName: project.slug, meta: { trigger: 'manual', deploymentId, ...viaToken(request) } });
 
     return reply.code(202).send({ deploymentId });
   });
@@ -136,8 +142,8 @@ export async function deploymentRoutes(app: FastifyInstance): Promise<void> {
 
     const deploymentId = app.queue.enqueue({ projectId: project.id, trigger: 'rollback', releasePath });
 
-    const actor = getActor(app.db, request.session.get('userId'));
-    recordAudit(app.db, { ...actor, action: 'deploy.rollback', targetType: 'project', targetName: project.slug, meta: { releasePath, deploymentId } });
+    const actor = getActor(app.db, currentUserId(request));
+    recordAudit(app.db, { ...actor, action: 'deploy.rollback', targetType: 'project', targetName: project.slug, meta: { releasePath, deploymentId, ...viaToken(request) } });
 
     return reply.code(202).send({ deploymentId });
   });
@@ -190,8 +196,8 @@ export async function deploymentRoutes(app: FastifyInstance): Promise<void> {
     app.queue.cancel(row.id);
 
     const project = app.db.select({ slug: projects.slug }).from(projects).where(eq(projects.id, row.projectId)).get();
-    const actor = getActor(app.db, request.session.get('userId'));
-    recordAudit(app.db, { ...actor, action: 'deploy.cancel', targetType: 'deployment', targetName: project?.slug ?? String(row.id) });
+    const actor = getActor(app.db, currentUserId(request));
+    recordAudit(app.db, { ...actor, action: 'deploy.cancel', targetType: 'deployment', targetName: project?.slug ?? String(row.id), ...(request.apiToken ? { meta: viaToken(request) } : {}) });
 
     return reply.code(202).send({});
   });

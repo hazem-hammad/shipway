@@ -9,6 +9,7 @@
 import { eq } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { users } from '../db/schema.js';
+import { currentUserId } from './apitokens.js';
 
 export type Role = 'member' | 'admin' | 'owner';
 
@@ -20,15 +21,15 @@ export function roleAtLeast(role: Role, min: Role): boolean {
 }
 
 /**
- * Reads the current session user's role from the db (via `request.server.db`, the Fastify instance
+ * Reads the calling user's role from the db (via `request.server.db`, the Fastify instance
  * every route handler runs on) and, if it doesn't meet `min`, sends the spec's 403 body
  * (`{error: 'requires admin'}` / `{error: 'requires owner'}`) and returns `false`. Callers must
  * `return` immediately when this returns `false` — nothing else about the response is sent for
- * them. A missing session user (shouldn't happen behind the global auth guard, but handled
+ * them. A missing user (shouldn't happen behind the global auth guard, but handled
  * defensively) is treated as the lowest role and also 403s.
  */
 export function requireRole(request: FastifyRequest, reply: FastifyReply, min: Extract<Role, 'admin' | 'owner'>): boolean {
-  const userId = request.session.get('userId');
+  const userId = currentUserId(request);
   const row =
     userId === undefined ? undefined : request.server.db.select({ role: users.role }).from(users).where(eq(users.id, userId)).get();
   const role: Role = row?.role ?? 'member';
