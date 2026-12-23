@@ -10,6 +10,7 @@ import {
   fetchGitBranches,
   fetchGithubBranches,
   fetchGithubDirs,
+  fetchApiTokens,
   fetchGithubRepos,
   fetchGithubStatus,
   fetchGlobalDeployments,
@@ -31,6 +32,7 @@ import {
   fetchWorkers,
   isPendingDeploymentStatus,
   verifyCloudflare,
+  type ApiToken,
   type AuditConfig,
   type CloudflareVerifyResult,
   type CronJobsResponse,
@@ -293,6 +295,12 @@ export function useMailConfig(): UseQueryResult<MailConfig> {
 
 export function useUsers(): UseQueryResult<User[]> {
   return useQuery({ queryKey: ['users'], queryFn: fetchUsers });
+}
+
+// ---- Settings > API tokens ----
+
+export function useApiTokens(): UseQueryResult<ApiToken[]> {
+  return useQuery({ queryKey: ['api-tokens'], queryFn: fetchApiTokens });
 }
 
 // ---- Project > Settings > Notifications ----

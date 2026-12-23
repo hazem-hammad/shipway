@@ -32,7 +32,7 @@ const CATEGORY_NAMESPACES: Record<AuditCategory, readonly string[]> = {
   projects: ['project', 'worker', 'cron'],
   databases: ['database'],
   team: ['user'],
-  settings: ['settings', 'github', 'notification', 'audit', 'auth', 'service'],
+  settings: ['settings', 'github', 'notification', 'audit', 'auth', 'service', 'token'],
 };
 
 /** The namespace (token before the first `.`) of an audit `action` string. */

@@ -20,6 +20,7 @@ import {
 import { NODE_BUILD_CMD, NODE_INSTALL_CMD, NODE_START_CMD } from '../deploy/node.js';
 import { requireRole } from '../lib/authz.js';
 import { projectDomain, projectHost } from '../lib/domain.js';
+import { currentUserId } from '../lib/apitokens.js';
 import { accessibleProjectIds, grantProjectAccess } from '../lib/projectaccess.js';
 import { getActor, recordAudit } from '../services/audit.js';
 import { applyEnvToRunning } from '../services/envapply.js';
@@ -292,6 +293,15 @@ function folderExists(app: FastifyInstance, folderId: number): boolean {
   return app.db.select({ id: folders.id }).from(folders).where(eq(folders.id, folderId)).get() !== undefined;
 }
 
+/**
+ * What an API token sees of a project: the public shape without its credentials. `notifyWebhookUrl`
+ * is a secret address, and `repoUrl` may carry a password (see `REPO_URL_RE`).
+ */
+function toTokenProject(project: ProjectRow) {
+  const { notifyWebhookUrl, repoUrl, ...rest } = toPublicProject(project);
+  return { ...rest, repoUrl: repoUrl && repoUrl.replace(/^(https?:\/\/)[^/?#]*@/i, '$1') };
+}
+
 function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -353,7 +363,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/projects', async (request) => {
     // A scoped member's Projects page shows only what they were granted (see
     // `lib/projectaccess.ts`); `null` means unscoped, in which case nothing is filtered out.
-    const allowed = accessibleProjectIds(app.db, request.session.get('userId'));
+    const allowed = accessibleProjectIds(app.db, currentUserId(request));
     const all = app.db
       .select()
       .from(projects)
@@ -370,7 +380,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
           .limit(1)
           .get() ?? null;
 
-      return { ...toPublicProject(project), lastDeployment };
+      return { ...(request.apiToken ? toTokenProject(project) : toPublicProject(project)), lastDeployment };
     });
   });
 
@@ -566,7 +576,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(404).send({ error: 'project not found' });
     }
 
-    return toPublicProject(project);
+    return request.apiToken ? toTokenProject(project) : toPublicProject(project);
   });
 
   app.patch('/api/projects/:id', async (request, reply) => {

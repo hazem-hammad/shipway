@@ -1,8 +1,9 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import * as fs from 'node:fs';
 import { z } from 'zod';
 import { deployments, projects } from '../db/schema.js';
+import { currentUserId } from '../lib/apitokens.js';
 import { accessibleProjectIds, canAccessProject } from '../lib/projectaccess.js';
 import { getActor, recordAudit } from '../services/audit.js';
 
@@ -26,6 +27,11 @@ function readLogFile(logPath: string | null): string {
     return '';
   }
   return fs.readFileSync(logPath, 'utf8');
+}
+
+/** Names the API token in an audit row's `meta`, so a program's deploys can be told from a person's. */
+function viaToken(request: FastifyRequest): { apiToken?: string } {
+  return request.apiToken ? { apiToken: request.apiToken.name } : {};
 }
 
 type DeploymentRow = typeof deployments.$inferSelect;
@@ -70,7 +76,7 @@ export async function deploymentRoutes(app: FastifyInstance): Promise<void> {
     // Scoped members see only their own projects' deploys here (see `lib/projectaccess.ts`); `null`
     // is unscoped and filters nothing. Applied as a WHERE rather than after the fact, so `limit`
     // still returns up to `limit` rows the caller can actually see instead of a short page.
-    const allowed = accessibleProjectIds(app.db, request.session.get('userId'));
+    const allowed = accessibleProjectIds(app.db, currentUserId(request));
     const scope = allowed === null ? undefined : inArray(deployments.projectId, allowed.size > 0 ? [...allowed] : [-1]);
 
     return app.db
@@ -108,8 +114,8 @@ export async function deploymentRoutes(app: FastifyInstance): Promise<void> {
 
     const deploymentId = app.queue.enqueue({ projectId: project.id, trigger: 'manual' });
 
-    const actor = getActor(app.db, request.session.get('userId'));
-    recordAudit(app.db, { ...actor, action: 'deploy.trigger', targetType: 'project', targetName: project.slug, meta: { trigger: 'manual', deploymentId } });
+    const actor = getActor(app.db, currentUserId(request));
+    recordAudit(app.db, { ...actor, action: 'deploy.trigger', targetType: 'project', targetName: project.slug, meta: { trigger: 'manual', deploymentId, ...viaToken(request) } });
 
     return reply.code(202).send({ deploymentId });
   });
@@ -145,8 +151,8 @@ export async function deploymentRoutes(app: FastifyInstance): Promise<void> {
 
     const deploymentId = app.queue.enqueue({ projectId: project.id, trigger: 'rollback', releasePath });
 
-    const actor = getActor(app.db, request.session.get('userId'));
-    recordAudit(app.db, { ...actor, action: 'deploy.rollback', targetType: 'project', targetName: project.slug, meta: { releasePath, deploymentId } });
+    const actor = getActor(app.db, currentUserId(request));
+    recordAudit(app.db, { ...actor, action: 'deploy.rollback', targetType: 'project', targetName: project.slug, meta: { releasePath, deploymentId, ...viaToken(request) } });
 
     return reply.code(202).send({ deploymentId });
   });
@@ -185,7 +191,7 @@ export async function deploymentRoutes(app: FastifyInstance): Promise<void> {
     // Keyed by deployment id, so the owning project is only known once the row is loaded — the
     // path-based guard in `buildApp` can't cover this one. Reported as a deployment-not-found 404
     // for the same reason that guard 404s: a scoped member can't probe for what they can't see.
-    if (!canAccessProject(app.db, request.session.get('userId'), row.projectId)) {
+    if (!canAccessProject(app.db, currentUserId(request), row.projectId)) {
       return reply.code(404).send({ error: 'deployment not found' });
     }
     return withCancelRequested(app, row);
@@ -201,15 +207,15 @@ export async function deploymentRoutes(app: FastifyInstance): Promise<void> {
     if (!row) {
       return reply.code(404).send({ error: 'deployment not found' });
     }
-    if (!canAccessProject(app.db, request.session.get('userId'), row.projectId)) {
+    if (!canAccessProject(app.db, currentUserId(request), row.projectId)) {
       return reply.code(404).send({ error: 'deployment not found' });
     }
 
     app.queue.cancel(row.id);
 
     const project = app.db.select({ slug: projects.slug }).from(projects).where(eq(projects.id, row.projectId)).get();
-    const actor = getActor(app.db, request.session.get('userId'));
-    recordAudit(app.db, { ...actor, action: 'deploy.cancel', targetType: 'deployment', targetName: project?.slug ?? String(row.id) });
+    const actor = getActor(app.db, currentUserId(request));
+    recordAudit(app.db, { ...actor, action: 'deploy.cancel', targetType: 'deployment', targetName: project?.slug ?? String(row.id), ...(request.apiToken ? { meta: viaToken(request) } : {}) });
 
     return reply.code(202).send({});
   });
@@ -230,7 +236,7 @@ export async function deploymentRoutes(app: FastifyInstance): Promise<void> {
     }
     // A deploy log carries build output and command lines from the project's own repo — exactly the
     // thing a member scoped away from that project must not read.
-    if (!canAccessProject(app.db, request.session.get('userId'), row.projectId)) {
+    if (!canAccessProject(app.db, currentUserId(request), row.projectId)) {
       return reply.code(404).send({ error: 'deployment not found' });
     }
 
@@ -256,7 +262,7 @@ export async function deploymentRoutes(app: FastifyInstance): Promise<void> {
     }
     // Same content as the snapshot route above, so the same scope check — closed silently, since a
     // WebSocket that has already upgraded has no status code left to answer with.
-    if (!canAccessProject(app.db, request.session.get('userId'), row.projectId)) {
+    if (!canAccessProject(app.db, currentUserId(request), row.projectId)) {
       socket.close();
       return;
     }

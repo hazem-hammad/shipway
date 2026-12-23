@@ -53,6 +53,8 @@ const ALL_EMITTED_ACTIONS = [
   'project.env.update',
   'project.smtp.update',
   'settings.update',
+  'token.create',
+  'token.revoke',
   'user.create',
   'user.invite',
   'user.reinvite',

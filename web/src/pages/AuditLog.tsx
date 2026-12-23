@@ -108,6 +108,7 @@ const NAMESPACE_ICON: Record<string, ComponentType<{ size?: number; strokeWidth?
   service: Activity,
   notification: Bell,
   auth: KeyRound,
+  token: KeyRound,
   github: GitBranch,
 };
 
@@ -174,6 +175,12 @@ function metaNum(meta: unknown, key: string): number | undefined {
   return typeof value === 'number' ? value : undefined;
 }
 
+/** Tells a program's deploys from the person's own. */
+function viaToken(row: AuditEvent): string {
+  const token = metaStr(row.meta, 'apiToken');
+  return token ? ` with API token ${token}` : '';
+}
+
 const ACTION_SENTENCES: Record<string, (row: AuditEvent) => string> = {
   'audit.config': (row) => `${row.actorName} changed the audit log settings`,
   'auth.login_failed': (row) => `${row.actorName} failed to sign in`,
@@ -184,9 +191,9 @@ const ACTION_SENTENCES: Record<string, (row: AuditEvent) => string> = {
   'database.drop': (row) => `${row.actorName} dropped database ${row.targetName}`,
   'database.import': (row) => `${row.actorName} imported a SQL file into database ${row.targetName}`,
   'database.inject': (row) => `${row.actorName} added database ${row.targetName} to a project's environment`,
-  'deploy.trigger': (row) => `${row.actorName} triggered a deploy of ${row.targetName}`,
-  'deploy.rollback': (row) => `${row.actorName} rolled back ${row.targetName}`,
-  'deploy.cancel': (row) => `${row.actorName} canceled a deploy of ${row.targetName}`,
+  'deploy.trigger': (row) => `${row.actorName} triggered a deploy of ${row.targetName}${viaToken(row)}`,
+  'deploy.rollback': (row) => `${row.actorName} rolled back ${row.targetName}${viaToken(row)}`,
+  'deploy.cancel': (row) => `${row.actorName} canceled a deploy of ${row.targetName}${viaToken(row)}`,
   'github.configure': (row) => `${row.actorName} configured the GitHub App`,
   'notification.channel.create': (row) => `${row.actorName} added notification channel ${row.targetName}`,
   'notification.channel.update': (row) => `${row.actorName} updated notification channel ${row.targetName}`,
@@ -219,6 +226,8 @@ const ACTION_SENTENCES: Record<string, (row: AuditEvent) => string> = {
   'project.env.update': (row) => `${row.actorName} updated the environment variables for ${row.targetName}`,
   'project.smtp.update': (row) => `${row.actorName} updated the email settings for ${row.targetName}`,
   'settings.update': (row) => `${row.actorName} updated the workspace settings`,
+  'token.create': (row) => `${row.actorName} created API token ${row.targetName}`,
+  'token.revoke': (row) => `${row.actorName} revoked API token ${row.targetName}`,
   'user.create': (row) => `${row.actorName} created user ${row.targetName}`,
   'user.invite': (row) => `${row.actorName} invited ${row.targetName}`,
   'user.reinvite': (row) => `${row.actorName} resent the invite to ${row.targetName}`,
