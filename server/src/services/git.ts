@@ -210,11 +210,15 @@ export function makeGitOps(run: typeof execa = execa): GitOps {
         // and killed the entire Shipway process with `Fatal JavaScript invalid size error`
         // (SIGILL/core dump, taking the dashboard and every other deploy down with it) instead of
         // failing the one deploy. Nothing reads this stdout: tar does, via the pipe.
-        await run('git', ['-C', repoDir, 'archive', tree], { ...cancelableOpts(signal), buffer: false }).pipe(
+        const unpacked = await run('git', ['-C', repoDir, 'archive', tree], { ...cancelableOpts(signal), buffer: false, reject: false }).pipe(
           'tar',
           ['-x', '-C', releaseDir],
           cancelableOpts(signal),
         );
+        // tar may stop reading at the archive's end mark, while git still writes the empty blocks after
+        // it: git then dies of SIGPIPE although every file arrived. tar's own success is what counts there.
+        const [archived] = unpacked.pipedFrom;
+        if (archived?.failed && archived.signal !== 'SIGPIPE') throw archived;
       } catch (err) {
         throw signal?.aborted ? canceledError() : err;
       }

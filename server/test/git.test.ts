@@ -188,6 +188,22 @@ describe('makeGitOps (real git integration)', () => {
     }
   });
 
+  it('exportRelease is not failed by a git that is still writing when tar has everything, but is by a git that failed', async () => {
+    const fixtureDir = tmpDir('shipway-git-fixture');
+    const sha = await makeFixtureRepo(fixtureDir, '<h1>v1</h1>\n');
+    const projectDir = tmpDir('shipway-git-project');
+    await makeGitOps().fetchBranchTip(projectDir, fileUrl(fixtureDir), 'main');
+
+    // The archive, then output nobody reads: the writer dies of SIGPIPE every time instead of rarely.
+    const slowGit = ((file: string, args: string[], options: object) =>
+      args.includes('archive') ? execa('sh', ['-c', 'git "$@"; exec yes', 'sh', ...args], options) : execa(file, args, options)) as unknown as typeof execa;
+    const releaseDir = path.join(tmpDir('shipway-git-release'), 'r1');
+    await makeGitOps(slowGit).exportRelease(projectDir, sha, releaseDir);
+    expect(fs.readFileSync(path.join(releaseDir, 'index.html'), 'utf8')).toBe('<h1>v1</h1>\n');
+
+    await expect(makeGitOps().exportRelease(projectDir, 'f'.repeat(40), path.join(releaseDir, 'x'))).rejects.toThrow(/archive/);
+  });
+
   it('exportRelease of an older sha yields the older content', async () => {
     const fixtureDir = tmpDir('shipway-git-fixture');
     const firstSha = await makeFixtureRepo(fixtureDir, '<h1>v1</h1>\n');
@@ -223,7 +239,7 @@ describe('makeGitOps (real git integration)', () => {
     const fakeRun = ((file: string, args: string[], opts: Record<string, unknown>) => {
       calls.push({ file, args, opts });
       // Minimal stand-in for execa's return value: only `.pipe()` is used on the archive call.
-      return { pipe: () => Promise.resolve({ stdout: '' }) };
+      return { pipe: () => Promise.resolve({ stdout: '', pipedFrom: [] }) };
     }) as unknown as typeof execa;
 
     const gitOps = makeGitOps(fakeRun);
