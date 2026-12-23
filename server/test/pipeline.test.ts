@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { execa } from 'execa';
 import { eq } from 'drizzle-orm';
+import { once } from 'node:events';
 import * as fs from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { openDb, type ShipwayDb } from '../src/db/index.js';
 import { deployments, projects, workers } from '../src/db/schema.js';
 import { loadConfig, type Config } from '../src/config.js';
 import { DevSysOps } from '../src/sysops/dev.js';
-import type { UnitAction } from '../src/sysops/types.js';
+import type { UnitAction, UnitHealth } from '../src/sysops/types.js';
 import { makeGitOps, type GitOps } from '../src/services/git.js';
 import { SecretBox } from '../src/lib/secretbox.js';
 import { DeployLogger } from '../src/deploy/logger.js';
@@ -186,8 +188,36 @@ function sysopsRoot(cfg: Config): string {
   return path.join(cfg.dataDir, 'system');
 }
 
-function noopSleep(): Promise<void> {
-  return Promise.resolve();
+/** A clock that only `sleep` moves, so a wait of minutes takes no time and still runs out. */
+function fakeClock(): Pick<PipelineDeps, 'sleep'> & { now: () => number } {
+  let time = 0;
+  return {
+    now: () => time,
+    sleep: (ms) => {
+      time += ms;
+      return Promise.resolve();
+    },
+  };
+}
+
+/** A real sleep that ends when its signal aborts, like app.ts's `PipelineDeps.sleep`. The fake one
+ * ends at once anyway, which would make a cancel test pass without testing anything. */
+function realishSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
 }
 
 async function alwaysOkFetch(): Promise<{ status: number }> {
@@ -246,8 +276,8 @@ function makeHarness(
       notifications.push(p);
       return Promise.resolve();
     },
-    sleep: noopSleep,
-    waitForPort: () => Promise.resolve(true),
+    ...fakeClock(),
+    probePort: () => Promise.resolve(true),
   };
 
   return { cfg, db, sysops, gitOps, shell, secretBox, notifications, fetchHttp, logger, deps };
@@ -1017,26 +1047,6 @@ describe('runDeploy — cancel during the health-check retry sleep', () => {
     await makeFixtureRepo(fixtureDir, '<h1>v1</h1>\n');
     const controller = new AbortController();
 
-    // A "real" abortable sleep (mirrors app.ts's production `PipelineDeps.sleep` wiring) — the
-    // harness's default `noopSleep` resolves instantly regardless of its signal, which would make
-    // this test pass trivially without actually exercising the new abort-aware sleep behavior.
-    const realishSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
-      new Promise((resolve) => {
-        if (signal?.aborted) {
-          resolve();
-          return;
-        }
-        const timer = setTimeout(resolve, ms);
-        signal?.addEventListener(
-          'abort',
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-          { once: true },
-        );
-      });
-
     // The health check's first fetch always fails (so the loop is headed into a 3s retry sleep)
     // and, the instant it's actually called — i.e. once the pipeline has genuinely reached the
     // health stage, whatever the real timing of resolve/export/activate/restart turned out to be —
@@ -1067,13 +1077,16 @@ describe('runDeploy — cancel during the health-check retry sleep', () => {
   }, 10000);
 });
 
-describe('runDeploy — waitForPort bails on abort', () => {
-  it('a node project relying on the default TCP-poll waitForPort cancels fast, not after its 15s timeout', async () => {
+describe('runDeploy — the port wait bails on abort', () => {
+  it('a node project without a health check path cancels fast, not when its time to start runs out', async () => {
     const fixtureDir = tmpDir('shipway-pipeline-fixture');
     await makeFixtureRepo(fixtureDir, '<h1>v1</h1>\n');
     const controller = new AbortController();
     const { db, notifications, logger, deps } = makeHarness();
-    deps.waitForPort = undefined; // exercise the pipeline's real `defaultWaitForPort`, not the harness stub
+    // The pipeline's real port probe, pause and clock, not the harness stubs.
+    deps.probePort = undefined;
+    deps.now = undefined;
+    deps.sleep = realishSleep;
 
     logger.on('line', (l: string) => {
       if (l.includes('==> health')) {
@@ -1468,5 +1481,158 @@ describe('runDeploy — project options', () => {
     ['its own maintenance page', { maintenance: true }, 503, {}, 'success', 0],
   ])('tells a broken site from one that answered with %s', async (_name, options, status, extra, result, checks) => {
     expect(await deployWith(options, status, extra)).toMatchObject({ result, checks });
+  });
+});
+
+describe('runDeploy — time to start', () => {
+  /** Deploys a node app over a previous release. `upAfterMs` is when it is up on the fake clock. */
+  async function deployNode(input: {
+    healthCheckPath: string | null;
+    upAfterMs?: number;
+    port?: number;
+    options?: object;
+    unitHealth?: (now: number) => UnitHealth | null;
+    prepare?: (deps: PipelineDeps, controller: AbortController) => void;
+  }) {
+    const fixtureDir = tmpDir('shipway-pipeline-fixture');
+    await makeFixtureRepo(fixtureDir, '<h1>v1</h1>\n');
+    const { cfg, db, sysops, shell, logger, deps } = makeHarness();
+    const controller = new AbortController();
+    const now = deps.now as () => number;
+    let tries = 0;
+    const isUp = (): boolean => {
+      tries += 1;
+      return now() >= (input.upAfterMs ?? Infinity);
+    };
+    deps.probePort = () => Promise.resolve(isUp());
+    deps.fetchHttp = () => (isUp() ? Promise.resolve({ status: 200 }) : Promise.reject(new Error('ECONNREFUSED')));
+    sysops.unitHealth = () => Promise.resolve(input.unitHealth?.(now()) ?? null);
+    input.prepare?.(deps, controller);
+
+    const lines: string[] = [];
+    logger.on('line', (l: string) => lines.push(l));
+    const projectId = insertProject(db, {
+      slug: 'slow',
+      type: 'node',
+      nodeVersion: '22',
+      port: input.port ?? 58212,
+      healthCheckPath: input.healthCheckPath,
+      postDeployScript: 'echo done',
+    });
+    db.update(projects).set({ repo: fileUrl(fixtureDir), options: input.options ?? {} }).where(eq(projects.id, projectId)).run();
+    const previous = path.join(cfg.appsDir, 'slow/releases/prev-release');
+    fs.mkdirSync(previous, { recursive: true });
+    fs.symlinkSync(previous, currentPath(cfg, 'slow'));
+
+    const start = Date.now();
+    const result = await runDeploy(deps, insertDeployment(db, { projectId, trigger: 'push' }), logger, controller.signal);
+    return {
+      result,
+      tries,
+      waitedMs: now(),
+      realMs: Date.now() - start,
+      rolledBack: readCurrentTarget(cfg, 'slow') === previous,
+      postDeployRan: shell.calls.some((call) => call.cmd === 'echo done'),
+      log: lines.join('\n'),
+    };
+  }
+
+  describe.each([
+    ['without a health check path', null],
+    ['with a health check path', '/up'],
+  ])('%s', (_name, healthCheckPath) => {
+    it('deploys an app that needs more than a minute to come up, and goes on as soon as it is up', async () => {
+      const deploy = await deployNode({ healthCheckPath, upAfterMs: 70_000 });
+      expect(deploy).toMatchObject({ result: 'success', rolledBack: false, postDeployRan: true });
+      expect(deploy.waitedMs).toBeLessThanOrEqual(73_000);
+    });
+
+    it('does not wait at all for an app that is already up', async () => {
+      expect(await deployNode({ healthCheckPath, upAfterMs: 0 })).toMatchObject({ result: 'success', tries: 1, waitedMs: 0 });
+    });
+
+    it('rolls back an app that never comes up, when its time to start runs out', async () => {
+      const deploy = await deployNode({ healthCheckPath });
+      expect(deploy).toMatchObject({ result: 'failed', rolledBack: true, postDeployRan: false, waitedMs: 180_000 });
+      expect(deploy.log).toContain('waiting up to 180s for');
+      expect(deploy.log).toContain('ERROR: health check failed');
+
+      expect(await deployNode({ healthCheckPath, options: { startTimeoutSec: 40 } })).toMatchObject({ result: 'failed', waitedMs: 40_000 });
+    });
+
+    it('stops at once when it is canceled during the wait', async () => {
+      const deploy = await deployNode({
+        healthCheckPath,
+        prepare: (deps, controller) => {
+          deps.now = undefined;
+          // Canceled inside the pause between two tries.
+          deps.sleep = (ms, signal) => {
+            setTimeout(() => {
+              controller.abort();
+            }, 0);
+            return realishSleep(ms * 100, signal);
+          };
+        },
+      });
+      expect(deploy).toMatchObject({ result: 'canceled', rolledBack: true, tries: 1, postDeployRan: false });
+      expect(deploy.realMs).toBeLessThan(5000);
+    });
+
+    it('gives up early on an app that keeps crashing', async () => {
+      // Two restarts are left from before this release: they are not its own.
+      const deploy = await deployNode({ healthCheckPath, unitHealth: (now) => ({ failed: false, restarts: 2 + Math.floor(now / 4000) }) });
+      expect(deploy).toMatchObject({ result: 'failed', rolledBack: true });
+      expect(deploy.waitedMs).toBeGreaterThanOrEqual(15_000);
+      expect(deploy.waitedMs).toBeLessThan(30_000);
+      expect(deploy.log).toContain('the app keeps crashing: it was started again 5 times');
+
+      expect(await deployNode({ healthCheckPath, unitHealth: () => ({ failed: true, restarts: 0 }) })).toMatchObject({ result: 'failed', tries: 1 });
+    });
+
+    it('keeps waiting for an app that exits a few times and then comes up', async () => {
+      const unitHealth = (now: number): UnitHealth => ({ failed: false, restarts: Math.min(4, Math.floor(now / 4000)) });
+      expect(await deployNode({ healthCheckPath, upAfterMs: 60_000, unitHealth })).toMatchObject({ result: 'success' });
+    });
+  });
+
+  it('makes every try the project asked for, when they do not fit in its time to start', async () => {
+    const options = { startTimeoutSec: 10, healthTries: 8, healthIntervalSec: 5 };
+    expect(await deployNode({ healthCheckPath: '/up', options })).toMatchObject({ result: 'failed', tries: 8, waitedMs: 35_000 });
+  });
+
+  it('cancels a health request the app accepted and never answers', async () => {
+    const deploy = await deployNode({
+      healthCheckPath: '/up',
+      prepare: (deps, controller) => {
+        deps.fetchHttp = (_url, signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () => {
+              reject(new Error('aborted'));
+            });
+            setTimeout(() => {
+              controller.abort();
+            }, 0);
+          });
+      },
+    });
+    expect(deploy.result).toBe('canceled');
+    expect(deploy.realMs).toBeLessThan(5000);
+  });
+
+  it('finds the port of a real server', async () => {
+    const server = createServer().listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const deploy = await deployNode({
+        healthCheckPath: null,
+        port: (server.address() as AddressInfo).port,
+        prepare: (deps) => {
+          deps.probePort = undefined;
+        },
+      });
+      expect(deploy.result).toBe('success');
+    } finally {
+      server.close();
+    }
   });
 });

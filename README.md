@@ -16,7 +16,7 @@ The whole point of Shipway versus a general-purpose PaaS is that it is fast, sma
 - **PHP, Node, Next.js, and static projects**, each served as a native process (php-fpm, a systemd unit, or a plain nginx root) with multiple runtime versions installed side by side.
 - **Repositories with several apps**: a project can build from one folder of its repository, and deploy only when chosen paths change.
 - **Deploy hook**: a secret address per project that deploys it when called, for GitLab, Bitbucket, a CI job or a script.
-- **Limits and checks per project**: health check tries and pauses, start and stop times, releases to keep, memory and CPU limits, upload size, request time.
+- **Limits and checks per project**: how long a new release may take to come up (180 seconds unless the project says otherwise; a deploy goes on as soon as the app is up, and gives up early when it keeps crashing), health check tries and pauses, the time to stop, releases to keep, memory and CPU limits, upload size, request time.
 - **Website options per project**: redirects, security headers, hiding from search engines, single-page app fallback, a maintenance page, and access from chosen IP addresses only.
 - **Application logs and process controls**: the project's Logs tab shows its application, Laravel and web server logs, and starts, stops or restarts a Node or Next.js app.
 - **Live deploy logs** streamed over WebSocket while a deploy runs, and persisted to disk afterward. Canceling a deploy stops it immediately, including a stuck git fetch or a health check in progress.

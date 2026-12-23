@@ -1,7 +1,7 @@
 import { execa } from 'execa';
 import { AbortedError } from '../lib/aborted-error.js';
 import { assertDomainName, assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
-import type { SysOps, UnitAction, UnitStatus } from './types.js';
+import type { SysOps, UnitAction, UnitHealth, UnitStatus } from './types.js';
 
 const PHP_VERSION_RE = /^8\.[0-9]+$/;
 const MIN_JOURNAL_LINES = 1;
@@ -97,6 +97,18 @@ export class RealSysOps implements SysOps {
   async unitStatus(unit: string): Promise<UnitStatus> {
     assertUnitName(unit);
     return this.queryIsActive(unit);
+  }
+
+  async unitHealth(unit: string): Promise<UnitHealth | null> {
+    assertUnitName(unit);
+    try {
+      const { stdout } = await this.run('systemctl', ['show', unit, '--property=ActiveState,NRestarts'], { reject: false });
+      const state = /^ActiveState=(.+)$/m.exec(stdout)?.[1]?.trim();
+      const restarts = /^NRestarts=(\d+)\s*$/m.exec(stdout)?.[1];
+      return state === undefined || restarts === undefined ? null : { failed: state === 'failed', restarts: Number(restarts) };
+    } catch {
+      return null;
+    }
   }
 
   async systemUnitStatus(unit: string): Promise<UnitStatus> {

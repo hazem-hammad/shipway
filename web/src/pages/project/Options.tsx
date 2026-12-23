@@ -308,11 +308,21 @@ export function LimitsCard({ project }: { project: Project }) {
         return (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
-              <NumberField label="Health check tries" hint="Used when a health check path is set." value={healthTries} onChange={change(setHealthTries)} />
+              <NumberField
+                label="Health check tries"
+                hint={hasProcess ? 'The fewest tries when a health check path is set.' : 'Used when a health check path is set.'}
+                value={healthTries}
+                onChange={change(setHealthTries)}
+              />
               <NumberField label="Seconds between tries" value={healthIntervalSec} onChange={change(setHealthIntervalSec)} />
               <NumberField label="Releases to keep" hint="Older ones cannot be rolled back to." value={releasesToKeep} onChange={change(setReleasesToKeep)} />
               {hasProcess && (
-                <NumberField label="Time to start (seconds)" hint="Used without a health check path." value={startTimeoutSec} onChange={change(setStartTimeoutSec)} />
+                <NumberField
+                  label="Time to start (seconds)"
+                  hint="The longest wait for a new release. The deploy goes on as soon as the app is up."
+                  value={startTimeoutSec}
+                  onChange={change(setStartTimeoutSec)}
+                />
               )}
             </div>
             {hasProcess && (

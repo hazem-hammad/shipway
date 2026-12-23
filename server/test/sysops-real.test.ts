@@ -224,6 +224,19 @@ describe('RealSysOps command assembly', () => {
   });
 
   it.each([
+    ['ActiveState=activating\nNRestarts=4\n', { failed: false, restarts: 4 }],
+    ['NRestarts=0\nActiveState=failed\n', { failed: true, restarts: 0 }],
+    ['', null],
+  ])('unitHealth reads %j without sudo', async (stdout, expected) => {
+    const { run, calls } = makeStubRun({ stdout });
+
+    expect(await new RealSysOps(run).unitHealth('shipway-app-foo.service')).toEqual(expected);
+    expect(calls).toEqual([
+      { file: 'systemctl', args: ['show', 'shipway-app-foo.service', '--property=ActiveState,NRestarts'], options: { reject: false } },
+    ]);
+  });
+
+  it.each([
     ['inactive\n', 'inactive'],
     ['failed\n', 'failed'],
     ['activating\n', 'unknown'],

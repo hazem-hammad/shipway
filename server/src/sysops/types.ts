@@ -4,6 +4,14 @@ export type UnitAction = 'start' | 'stop' | 'restart' | 'enable' | 'disable';
 /** Normalized status of a systemd unit, as reported by `systemctl is-active`. */
 export type UnitStatus = 'active' | 'inactive' | 'failed' | 'unknown';
 
+/** How a unit is doing since it was last started by hand, from `systemctl show`. */
+export interface UnitHealth {
+  /** systemd stopped trying to start it. */
+  failed: boolean;
+  /** How many times systemd started it again by itself. */
+  restarts: number;
+}
+
 /**
  * All privileged system mutations Shipway performs go through this
  * interface. `RealSysOps` shells out via `sudo` + the whitelisted root
@@ -33,6 +41,8 @@ export interface SysOps {
   unitAction(action: UnitAction, unit: string, signal?: AbortSignal): Promise<void>;
   /** Reads the current status of a Shipway-managed unit. Never throws. */
   unitStatus(unit: string): Promise<UnitStatus>;
+  /** Reads whether a Shipway-managed unit keeps crashing, or `null` when it cannot be read. Never throws. */
+  unitHealth(unit: string): Promise<UnitHealth | null>;
   /**
    * Reads the current status of a shared system unit (one of `SYSTEM_UNITS` — nginx, php-fpm,
    * mysql, postgresql, redis, mailpit). These aren't Shipway-managed (no `shipway-` prefix), so they

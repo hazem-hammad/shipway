@@ -70,9 +70,12 @@ export interface PipelineDeps {
    * resolves the sleep immediately instead of waiting out the full `ms`. Tests pass an instant
    * stub. */
   sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
-  /** Waits for a node-like app's port to accept connections. Defaults to a real TCP-connect poll
-   * that also bails immediately if `signal` aborts. */
-  waitForPort?: (port: number, timeoutMs: number, signal?: AbortSignal) => Promise<boolean>;
+  /** Tries a node-like app's port once: whether it accepts a connection now. Defaults to a real TCP
+   * connect that also ends at once if `signal` aborts. */
+  probePort?: (port: number, signal: AbortSignal) => Promise<boolean>;
+  /** The clock the wait for a release is measured with, in ms. Defaults to `Date.now`; tests move it
+   * with their `sleep` stub, so no test waits for real. */
+  now?: () => number;
 }
 
 /** Thrown by a script stage (`pre_deploy`/`install`/`build`/`post_deploy`) on a non-zero exit. */
@@ -471,122 +474,140 @@ function isHealthyStatus(status: number, project: ProjectRow, options: ProjectOp
  * `Main process exited` lines run ~15 lines per attempt) without burying the deploy log. */
 const FAILURE_JOURNAL_LINES = 60;
 
-function defaultWaitForPort(port: number, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
+/** How often an app's port is tried. Short, so a normal deploy goes on as soon as the app is up. */
+const PORT_INTERVAL_MS = 500;
+/** How long one connection to the port may take. */
+const PORT_CONNECT_TIMEOUT_MS = 5000;
+/** How long one request to a node-like app's health check path may take. An app that is still busy
+ * starting can accept a connection and not answer it, which must not use up the whole wait. */
+const HEALTH_REQUEST_TIMEOUT_MS = 30_000;
+/** How often systemd is asked whether the app keeps crashing. */
+const CRASH_CHECK_INTERVAL_MS = 3000;
+/** How many times systemd may start the app again during the wait before the release is given up. A
+ * unit rests 3s (`RestartSec`) before each start, so this is never sooner than 15s: an app that exits
+ * a few times until its database answers still gets its chance. */
+const CRASH_RESTARTS = 5;
+
+function defaultProbePort(port: number, signal: AbortSignal): Promise<boolean> {
   return new Promise((resolve) => {
-    let settled = false;
-    let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    let socket: ReturnType<typeof connect> | null = null;
-
-    function finish(result: boolean): void {
-      if (settled) return;
-      settled = true;
-      if (retryTimer) clearTimeout(retryTimer);
-      socket?.destroy();
-      signal?.removeEventListener('abort', onAbort);
-      resolve(result);
+    if (signal.aborted) {
+      resolve(false);
+      return;
     }
-
-    function onAbort(): void {
+    const socket = connect({ port, host: '127.0.0.1' });
+    const finish = (open: boolean): void => {
+      signal.removeEventListener('abort', onAbort);
+      socket.destroy();
+      resolve(open);
+    };
+    const onAbort = (): void => {
       finish(false);
-    }
-
-    function attempt(): void {
-      if (signal?.aborted) {
-        finish(false);
-        return;
-      }
-      socket = connect({ port, host: '127.0.0.1' });
-      socket.once('connect', () => {
-        socket?.end();
-        finish(true);
-      });
-      socket.once('error', () => {
-        socket?.destroy();
-        if (signal?.aborted) {
-          finish(false);
-        } else if (Date.now() >= deadline) {
-          finish(false);
-        } else {
-          retryTimer = setTimeout(attempt, 500);
-        }
-      });
-    }
-
-    if (signal) {
-      if (signal.aborted) {
-        resolve(false);
-        return;
-      }
-      signal.addEventListener('abort', onAbort, { once: true });
-    }
-    attempt();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    socket.setTimeout(PORT_CONNECT_TIMEOUT_MS, onAbort);
+    socket.once('connect', () => {
+      finish(true);
+    });
+    socket.on('error', onAbort);
   });
 }
 
+/** Says why waiting longer for the app is useless, or `null` while there is still hope. */
+function watchForCrash(deps: PipelineDeps, project: ProjectRow, now: () => number): () => Promise<string | null> {
+  const unit = unitNames.app(project.slug);
+  let nextCheck = 0;
+  let restartsBefore: number | null = null;
+  return async () => {
+    if (now() < nextCheck) return null;
+    nextCheck = now() + CRASH_CHECK_INTERVAL_MS;
+    const health = await deps.sysops.unitHealth(unit);
+    if (!health) return null;
+    if (health.failed) return 'the app stopped and systemd gave up starting it';
+    restartsBefore ??= health.restarts;
+    const restarts = health.restarts - restartsBefore;
+    return restarts >= CRASH_RESTARTS ? `the app keeps crashing: it was started again ${String(restarts)} times` : null;
+  };
+}
+
 /**
- * `healthCheckPath` set: polls the URL (node-like: `http://127.0.0.1:<port><path>`; php/static:
- * `https://<main address><path>`) as many times and as far apart as the project's options say (5 times,
- * 3s apart by default), accepting any 2xx/3xx status.
- * Unset, node-like: waits (15s by default) for the port to accept connections. Unset, php/static: skipped
- * (always healthy). `signal` short-circuits all of the above the moment it aborts — the fetch, the
- * between-retry sleep, and the port poll all bail immediately rather than running out their clock.
+ * Whether the release that was just activated came up. Any 2xx/3xx answer is healthy (see
+ * `isHealthyStatus` for the others).
  *
- * When a bail was actually caused by `signal` firing, this throws `AbortedError` directly (checked
- * immediately after the specific abortable await that was interrupted) rather than returning
- * `false` — a plain `false` return is reserved for a genuine health failure (all retries exhausted,
- * or the port never opened, with `signal` never aborted), so the caller can classify by error type
- * instead of re-checking the ambient flag later, once other unrelated stages may have run too.
+ * node-like: tries until the app is up or the project's "Time to start" (`startTimeoutSec`, 180s by
+ * default) runs out. With a `healthCheckPath` it asks `http://127.0.0.1:<port><path>` every
+ * `healthIntervalSec`, and `healthTries` is the least number of tries: a project that asked for more
+ * tries than fit in its time to start still gets them all. Without a path it tries the port. Either
+ * way the wait ends as soon as the app is up, and ends early when the app keeps crashing.
+ *
+ * php/static: nothing has to start, so `https://<main address><path>` is asked `healthTries` times,
+ * `healthIntervalSec` apart. Without a path there is nothing to check.
+ *
+ * `signal` ends all of it at once: the request, the connection and the pause between tries. That
+ * throws `AbortedError` right where it is noticed instead of returning `false`, which is kept for a
+ * genuine health failure, so the caller can classify by error type instead of re-checking the
+ * ambient flag later, once other unrelated stages may have run too.
  */
 async function runHealthCheck(deps: PipelineDeps, project: ProjectRow, signal: AbortSignal, logger: DeployLogger): Promise<boolean> {
   const options = projectOptions(project);
-  if (project.healthCheckPath && options.maintenance && !isNodeLike(project.type)) {
+  const nodeLike = isNodeLike(project.type);
+  const { port, healthCheckPath } = project;
+  if (healthCheckPath && options.maintenance && !nodeLike) {
     logger.line('skipped: the maintenance page is on, so the site cannot be checked from outside');
     return true;
   }
-  if (project.healthCheckPath) {
-    const url = isNodeLike(project.type)
-      ? `http://127.0.0.1:${String(project.port)}${project.healthCheckPath}`
-      : `https://${mainHost(deps.db, project) ?? ''}${project.healthCheckPath}`;
-
-    for (let attempt = 1; attempt <= options.healthTries; attempt++) {
-      if (signal.aborted) {
-        throw new AbortedError('health check canceled');
-      }
-      try {
-        const res = await deps.fetchHttp(url, signal);
-        if (isHealthyStatus(res.status, project, options)) {
-          return true;
-        }
-      } catch {
-        // network error (or abort) on this attempt — fall through and retry/bail
-      }
-      if (signal.aborted) {
-        throw new AbortedError('health check canceled');
-      }
-      if (attempt < options.healthTries) {
-        await deps.sleep(options.healthIntervalSec * 1000, signal);
-      }
-    }
-    return false;
+  if (nodeLike ? port === null : !healthCheckPath) {
+    return !nodeLike;
   }
 
-  if (isNodeLike(project.type)) {
-    if (project.port === null) {
-      return false;
-    }
-    const waitForPort = deps.waitForPort ?? defaultWaitForPort;
-    const healthy = await waitForPort(project.port, options.startTimeoutSec * 1000, signal);
-    if (!healthy && signal.aborted) {
-      // `waitForPort` only resolves `false` early like this by reacting to `signal` itself (see
-      // `defaultWaitForPort`) — checked right here, immediately after the specific call that was
-      // given the signal, so this is never a coincidental/unrelated abort.
+  let probe: () => Promise<boolean>;
+  if (healthCheckPath) {
+    const url = nodeLike
+      ? `http://127.0.0.1:${String(port)}${healthCheckPath}`
+      : `https://${mainHost(deps.db, project) ?? ''}${healthCheckPath}`;
+    probe = async () => {
+      try {
+        const requestSignal = nodeLike ? AbortSignal.any([signal, AbortSignal.timeout(HEALTH_REQUEST_TIMEOUT_MS)]) : signal;
+        const res = await deps.fetchHttp(url, requestSignal);
+        return isHealthyStatus(res.status, project, options);
+      } catch {
+        return false; // network error, or the request took too long or was canceled
+      }
+    };
+  } else {
+    probe = () => (deps.probePort ?? defaultProbePort)(port as number, signal);
+  }
+
+  const now = deps.now ?? Date.now;
+  const intervalMs = healthCheckPath ? options.healthIntervalSec * 1000 : PORT_INTERVAL_MS;
+  const minTries = healthCheckPath ? options.healthTries : 1;
+  const deadline = now() + (nodeLike ? options.startTimeoutSec * 1000 : 0);
+  const crashReason = nodeLike ? watchForCrash(deps, project, now) : null;
+  if (nodeLike) {
+    logger.line(`waiting up to ${String(options.startTimeoutSec)}s for ${healthCheckPath ?? `port ${String(port)}`}`);
+  }
+
+  for (let tries = 1; ; tries++) {
+    if (signal.aborted) {
       throw new AbortedError('health check canceled');
     }
-    return healthy;
+    if (await probe()) {
+      return true;
+    }
+    if (signal.aborted) {
+      throw new AbortedError('health check canceled');
+    }
+    const reason = await crashReason?.();
+    if (reason) {
+      logger.line(reason);
+      return false;
+    }
+    const left = deadline - now();
+    if (tries >= minTries && left <= 0) {
+      return false;
+    }
+    // The last pause is cut short, so the last try is made when the time runs out and not before.
+    await deps.sleep(tries >= minTries ? Math.min(intervalMs, left) : intervalMs, signal);
   }
-
-  return true; // php/static without a health check path: nothing to check
 }
 
 /**

@@ -1,6 +1,7 @@
 /**
  * A project's optional settings (`projects.options`): every value here has a default that reproduces
- * what Shipway did before it was configurable, so a stored `{}` changes nothing on the host.
+ * what Shipway did before it was configurable, so a stored `{}` changes nothing on the host. The one
+ * exception is `startTimeoutSec`, which was 15s: too short for an app that starts on a busy server.
  */
 import { isIP } from 'node:net';
 import { z } from 'zod';
@@ -33,9 +34,12 @@ export const projectOptionsSchema = z
     watchPaths: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
     releasesToKeep: int(1, 30, 5),
     // Health check
+    /** For a node or Next.js app this is the least number of tries: it is checked until
+     * `startTimeoutSec` runs out. */
     healthTries: int(1, 60, 5),
     healthIntervalSec: int(1, 60, 3),
-    startTimeoutSec: int(5, 600, 15),
+    /** node and Next.js: the longest wait for a new release to come up. It ends as soon as it does. */
+    startTimeoutSec: int(5, 600, 180),
     // Web
     maxUploadMb: int(1, 10_240, 200),
     /** `null` keeps the server's own limits: 120 s for an app, 60 s for PHP. */

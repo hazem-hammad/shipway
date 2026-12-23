@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { assertDomainName, assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
-import type { SysOps, UnitAction, UnitStatus } from './types.js';
+import type { SysOps, UnitAction, UnitHealth, UnitStatus } from './types.js';
 
 /**
  * DevSysOps sandboxes every operation under `rootDir` instead of touching
@@ -63,6 +63,11 @@ export class DevSysOps implements SysOps {
     assertUnitName(unit);
     this.calls.push(`unitStatus ${unit}`);
     return 'unknown';
+  }
+
+  async unitHealth(unit: string): Promise<UnitHealth | null> {
+    assertUnitName(unit);
+    return null;
   }
 
   async systemUnitStatus(unit: string): Promise<UnitStatus> {
