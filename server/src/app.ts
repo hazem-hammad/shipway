@@ -458,10 +458,13 @@ export async function buildApp(
   // along with it, and the token is never turned into a session. See `lib/apitokens.ts`.
   app.decorateRequest('apiToken', null);
   app.addHook('onRequest', async (request, reply) => {
-    if (!request.url.startsWith('/api/')) return;
-
-    const path = request.url.split('?')[0]!;
-    if (isPublicApiPath(path)) return;
+    // Judged by the route that will answer, never by the address as it was typed: the router decodes
+    // `/%61pi/...` to `/api/...` before it picks a route, so a check on the raw text can be walked past.
+    // Its text still counts when no API route answers: that one gets nothing but a 404 either way.
+    const written = request.url.split('?')[0]!;
+    const route = request.routeOptions.url ?? '';
+    const path = route.startsWith('/api/') ? route : written;
+    if (!path.startsWith('/api/') || isPublicApiPath(path)) return;
 
     const credential = bearerCredential(request.headers.authorization);
     if (credential !== null) {
@@ -496,15 +499,14 @@ export async function buildApp(
    * can't be matched by path alone — the owning project is only known after the row is loaded — so
    * those call `requireProjectAccess` themselves once they have it.
    *
-   * 404, not 403 — see `lib/projectaccess.ts` for why. A non-numeric id falls through to the route's
-   * own 404.
+   * 404, not 403 — see `lib/projectaccess.ts` for why. The project is the id the route itself was given,
+   * and only plain digits are an id: handlers read `1.0`, `+1` and `0x1` as 1 too.
    */
   app.addHook('onRequest', async (request, reply) => {
-    const path = request.url.split('?')[0]!;
-    const match = /^\/api\/projects\/(\d+)(?:\/|$)/.exec(path);
-    if (!match) return;
+    if (!/^\/api\/projects\/:id(?:\/|$)/.test(request.routeOptions.url ?? '')) return;
 
-    if (!canAccessProject(app.db, currentUserId(request), Number(match[1]))) {
+    const { id } = request.params as { id: string };
+    if (!/^\d+$/.test(id) || !canAccessProject(app.db, currentUserId(request), Number(id))) {
       reply.code(404).send({ error: 'project not found' });
     }
   });
