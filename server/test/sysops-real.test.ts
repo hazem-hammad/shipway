@@ -374,3 +374,35 @@ describe('RealSysOps command assembly', () => {
     expect(sysops).toBeInstanceOf(RealSysOps);
   });
 });
+
+describe('certificates', () => {
+  it('sends the Cloudflare token on stdin, never as an argument', async () => {
+    const { run, calls } = makeStubRun();
+    await new RealSysOps(run).issueWildcardCert('client.com', 'ops@example.com', 'secret-token');
+    expect(calls[0]!.args).toEqual(['shipway-sysops', 'cert-wildcard', 'client.com', 'ops@example.com']);
+    expect(calls[0]!.options).toMatchObject({ input: 'secret-token' });
+  });
+
+  it("fails with certbot's reason, without its boilerplate or the token", async () => {
+    const stderr = 'Saving debug log to /var/log/x\nDetail: DNS problem: NXDOMAIN for client.com (secret-token)\nSome challenges have failed.\n';
+    const { run } = makeStubRun({ exitCode: 1, stderr });
+    const error = await new RealSysOps(run).issueWildcardCert('client.com', 'ops@example.com', 'secret-token').catch((err: Error) => err.message);
+    expect(error).toBe('Detail: DNS problem: NXDOMAIN for client.com ([redacted])');
+  });
+
+  it('says when the root helper is too old', async () => {
+    const { run } = makeStubRun({ exitCode: 2, stderr: 'shipway-sysops: unknown verb: cert-host' });
+    await expect(new RealSysOps(run).issueHostCert('client.com', 'ops@example.com')).rejects.toThrow(/root helper is older/);
+  });
+
+  it('reads when a certificate ends, and refuses anything that is not a domain name', async () => {
+    const { run, calls } = makeStubRun({ stdout: 'notAfter=Mar 23 10:00:00 2027 GMT' });
+    const sysops = new RealSysOps(run);
+    expect(await sysops.certExpiry('client.com')).toBe(Date.UTC(2027, 2, 23, 10));
+    expect(await new RealSysOps(makeStubRun({ exitCode: 1 }).run).certExpiry('client.com')).toBeNull();
+    for (const bad of ['-x', '../a', '*.client.com', 'a b.com', 'client']) {
+      await expect(sysops.removeCert(bad)).rejects.toThrow(/Invalid domain name/);
+    }
+    expect(calls).toHaveLength(1);
+  });
+});

@@ -49,10 +49,33 @@ export interface SysOps {
    * for what the root helper actually does with it.
    */
   syncPgAdminServers(payload: string): Promise<void>;
+  /**
+   * Gets a `*.<domain>` + `<domain>` certificate through Cloudflare DNS, saved under the domain's
+   * name. Slow (it waits for DNS), and does nothing when a valid one is already there. Throws with
+   * certbot's reason. certbot renews it by itself afterwards, with the token it was given.
+   */
+  issueWildcardCert(domain: string, email: string, cloudflareToken: string): Promise<void>;
+  /** Gets a certificate for one host over port 80. nginx must already answer the challenge for it. */
+  issueHostCert(host: string, email: string): Promise<void>;
+  /** Deletes a certificate Shipway asked for. The helper refuses while nginx still uses it. */
+  removeCert(name: string): Promise<void>;
+  /** When a certificate ends (epoch ms), or `null` when there is none to read. Never throws. */
+  certExpiry(name: string): Promise<number | null>;
   /** Reads the current user's crontab, or `''` if none is set. */
   readCrontab(): Promise<string>;
   /** Replaces the current user's crontab with `content`. */
   writeCrontab(content: string): Promise<void>;
+}
+
+const CERT_DOMAIN_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** A full lowercase domain name. The root helper checks the same shape again. */
+export function isDomainName(value: string): boolean {
+  return CERT_DOMAIN_RE.test(value);
+}
+
+export function assertDomainName(value: string): void {
+  if (!isDomainName(value)) throw new Error(`Invalid domain name: ${value}`);
 }
 
 const UNIT_NAME_RE = /^shipway-[a-z0-9@.-]+$/;

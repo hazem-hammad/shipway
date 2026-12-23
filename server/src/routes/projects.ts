@@ -1,6 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import type { ShipwayDb } from '../db/index.js';
 import { cronJobs, deployments, folders, projectNotificationEvents, projects, workers } from '../db/schema.js';
 import { sqliteFallbackPath } from '../services/envapply.js';
 import { DEFAULT_SUBSCRIBED_EVENTS } from '../services/notifybus.js';
@@ -20,6 +21,8 @@ import {
 import { NODE_BUILD_CMD, NODE_INSTALL_CMD, NODE_START_CMD } from '../deploy/node.js';
 import { requireRole } from '../lib/authz.js';
 import { projectDomain, projectHost } from '../lib/domain.js';
+import { HOST_OPTIONS, projectOptions, projectOptionsSchema } from '../lib/projectoptions.js';
+import { baseDomainRow, builtInHost, hostTakenBy, mainHost, projectBaseDomain } from '../services/addresses.js';
 import { currentUserId } from '../lib/apitokens.js';
 import { accessibleProjectIds, grantProjectAccess } from '../lib/projectaccess.js';
 import { getActor, recordAudit } from '../services/audit.js';
@@ -110,6 +113,9 @@ const createProjectSchema = z
     autoDeploy: z.boolean().optional(),
     notifyWebhookUrl: z.string().optional(),
     folderId: folderIdSchema.optional(),
+    /** `null` is the main domain; absent uses the default for new projects. */
+    baseDomainId: z.number().int().nullable().optional(),
+    options: projectOptionsSchema.partial().optional(),
   })
   .refine((data) => (data.repo !== undefined) !== (data.repoUrl !== undefined), {
     message: 'exactly one of "repo" or "repoUrl" is required',
@@ -138,6 +144,8 @@ const patchProjectSchema = z
     /** Write-only: hashed into `authHash` and never stored or returned in plaintext. */
     authPassword: z.string().min(1),
     folderId: folderIdSchema,
+    /** Only the options being changed; the others keep their values. */
+    options: projectOptionsSchema.partial(),
   })
   .partial();
 
@@ -148,7 +156,11 @@ const IMMUTABLE_PATCH_FIELDS = ['slug', 'repo', 'type'] as const;
  * project back to its slug. The two are the same request as far as the handler is concerned — `null`
  * and a value equal to the slug both normalize to a stored `NULL` (see the route).
  */
-const subdomainSchema = z.object({ subdomain: z.string().regex(SLUG_RE).nullable() });
+const subdomainSchema = z.object({
+  subdomain: z.string().regex(SLUG_RE).nullable(),
+  /** The base domain to move to; absent keeps the current one, `null` is the main domain. */
+  baseDomainId: z.number().int().nullable().optional(),
+});
 
 /** Fields whose change requires re-rendering/reinstalling the vhost and (node/nextjs) app unit. */
 const REFRESH_TRIGGER_FIELDS = ['phpVersion', 'publicDir', 'startCmd', 'nodeVersion', 'authEnabled', 'authUser', 'authPassword'] as const;
@@ -280,11 +292,17 @@ function defaultsForType(type: ProjectType): ProjectDefaults {
  * `authHash` is not, so the client is told *whether* a password is set via `authPasswordSet`
  * instead of being handed the hash to crack offline.
  */
-function toPublicProject(
-  project: ProjectRow,
-): Omit<ProjectRow, 'envEncrypted' | 'smtpConfigEncrypted' | 'authHash'> & { authPasswordSet: boolean } {
-  const { envEncrypted, smtpConfigEncrypted, authHash, ...rest } = project;
-  return { ...rest, authPasswordSet: !!authHash };
+function toPublicProject(db: ShipwayDb, project: ProjectRow) {
+  const { envEncrypted, smtpConfigEncrypted, authHash, deployHookHash, options, ...rest } = project;
+  return {
+    ...rest,
+    authPasswordSet: !!authHash,
+    hasDeployHook: deployHookHash !== null,
+    options: projectOptions(project),
+    /** The address to show and link to; `null` until the main domain is set. */
+    domain: mainHost(db, project),
+    builtInDomain: builtInHost(db, project),
+  };
 }
 
 /** Whether `folderId` names a real folder. Checked before the write so a stale id from a client
@@ -297,9 +315,17 @@ function folderExists(app: FastifyInstance, folderId: number): boolean {
  * What an API token sees of a project: the public shape without its credentials. `notifyWebhookUrl`
  * is a secret address, and `repoUrl` may carry a password (see `REPO_URL_RE`).
  */
-function toTokenProject(project: ProjectRow) {
-  const { notifyWebhookUrl, repoUrl, ...rest } = toPublicProject(project);
+function toTokenProject(db: ShipwayDb, project: ProjectRow) {
+  const { notifyWebhookUrl, repoUrl, ...rest } = toPublicProject(db, project);
   return { ...rest, repoUrl: repoUrl && repoUrl.replace(/^(https?:\/\/)[^/?#]*@/i, '$1') };
+}
+
+/** Why a project cannot be under this base domain, or `null` when it can. */
+function baseDomainProblem(app: FastifyInstance, id: number | null): string | null {
+  if (id === null) return null;
+  const row = baseDomainRow(app.db, id);
+  if (!row) return 'domain not found';
+  return row.status === 'active' ? null : `${row.name} is not ready yet: it has no certificate`;
 }
 
 function toErrorMessage(err: unknown): string {
@@ -349,15 +375,13 @@ async function seedLaravelDefaults(app: FastifyInstance, project: ProjectRow): P
 
 export async function projectRoutes(app: FastifyInstance): Promise<void> {
   function deps(): ProvisionDeps {
-    // `dbAdmin`/`secretBox` are what let `deprovisionProject` actually DROP a deleted project's
-    // databases instead of leaving them orphaned on the engine when the rows cascade away.
-    return { db: app.db, cfg: app.cfg, sysops: app.sysops, dns: app.dns(), dbAdmin: app.dbAdmin, secretBox: app.secretBox };
+    return app.provisionDeps();
   }
 
   /** The same dependencies, with `dbAdmin`/`secretBox` narrowed to required — cloning cannot degrade
    *  to "skip the databases" the way a delete can. */
   function cloneDeps(): CloneDeps {
-    return { db: app.db, cfg: app.cfg, sysops: app.sysops, dns: app.dns(), dbAdmin: app.dbAdmin, secretBox: app.secretBox };
+    return app.provisionDeps();
   }
 
   app.get('/api/projects', async (request) => {
@@ -380,7 +404,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
           .limit(1)
           .get() ?? null;
 
-      return { ...(request.apiToken ? toTokenProject(project) : toPublicProject(project)), lastDeployment };
+      return { ...(request.apiToken ? toTokenProject(app.db, project) : toPublicProject(app.db, project)), lastDeployment };
     });
   });
 
@@ -402,6 +426,17 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
 
     if (body.folderId != null && !folderExists(app, body.folderId)) {
       return reply.code(400).send({ error: 'folder not found' });
+    }
+
+    const baseDomainId = body.baseDomainId === undefined ? app.domains.defaultBaseId() : body.baseDomainId;
+    const baseError = baseDomainProblem(app, baseDomainId);
+    if (baseError) {
+      return reply.code(409).send({ error: baseError });
+    }
+    const host = builtInHost(app.db, { slug: body.slug, subdomain: null, baseDomainId });
+    const takenBy = host === null ? null : hostTakenBy(app.db, host);
+    if (takenBy) {
+      return reply.code(409).send({ error: `${host} is already used by ${takenBy}` });
     }
 
     const defaults = defaultsForType(body.type);
@@ -448,6 +483,8 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
         smtpMode: 'mailpit',
         notifyWebhookUrl: body.notifyWebhookUrl ?? null,
         folderId: body.folderId ?? null,
+        baseDomainId,
+        options: body.options ?? {},
       })
       .run();
 
@@ -493,7 +530,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     // `dns` surfaces the DNS-step outcome (plan Task 5 / spec §3 "New Project DNS") so the UI can
     // show whether a record was created, already existed, or was skipped entirely — a DNS failure
     // still throws above (502) exactly as before, so this field is only ever present on a 201.
-    return reply.code(201).send({ ...toPublicProject(created), dns: dnsOutcome });
+    return reply.code(201).send({ ...toPublicProject(app.db, created), dns: dnsOutcome });
   });
 
   /**
@@ -556,7 +593,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     });
 
     return reply.code(201).send({
-      ...toPublicProject(result.project),
+      ...toPublicProject(app.db, result.project),
       dns: result.dns,
       databases: result.databases,
       workers: result.workers,
@@ -576,7 +613,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(404).send({ error: 'project not found' });
     }
 
-    return request.apiToken ? toTokenProject(project) : toPublicProject(project);
+    return request.apiToken ? toTokenProject(app.db, project) : toPublicProject(app.db, project);
   });
 
   app.patch('/api/projects/:id', async (request, reply) => {
@@ -623,6 +660,12 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     // never reaches the database (or the audit log's changed-field list, which uses these keys).
     const { authPassword, ...columnPatch } = parsed.data;
     const patch: Record<string, unknown> = { ...columnPatch };
+    if (columnPatch.options) {
+      // Only the keys that were sent: the schema has filled the others in with their defaults.
+      const sent = Object.keys((rawBody as { options: object }).options);
+      const changed = Object.fromEntries(Object.entries(columnPatch.options).filter(([key]) => sent.includes(key)));
+      patch.options = { ...projectOptions(existing), ...changed };
+    }
     if (authPassword !== undefined) {
       try {
         patch.authHash = await hashAuthPassword(authPassword);
@@ -653,7 +696,8 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(500).send({ error: 'failed to update project' });
     }
 
-    const needsRefresh = REFRESH_TRIGGER_FIELDS.some((field) => field in parsed.data);
+    const sentOptions = Object.keys(parsed.data.options === undefined ? {} : (rawBody as { options: object }).options);
+    const needsRefresh = REFRESH_TRIGGER_FIELDS.some((field) => field in parsed.data) || HOST_OPTIONS.some((option) => sentOptions.includes(option));
     if (needsRefresh) {
       try {
         await refreshProjectConfig(deps(), id, existing);
@@ -669,7 +713,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       recordAudit(app.db, { ...actor, action, targetType: 'project', targetName: updated.slug });
     }
 
-    return toPublicProject(updated);
+    return toPublicProject(app.db, updated);
   });
 
   /**
@@ -712,26 +756,31 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     // that only coincidentally matches.
     const requested = parsed.data.subdomain;
     const subdomain = requested === null || requested === existing.slug ? null : requested;
-    const host = subdomain ?? existing.slug;
+    const label = subdomain ?? existing.slug;
+    const baseDomainId = parsed.data.baseDomainId === undefined ? existing.baseDomainId : parsed.data.baseDomainId;
 
-    if (host === projectHost(existing)) {
+    if (label === projectHost(existing) && baseDomainId === existing.baseDomainId) {
       return reply.code(400).send({ error: 'this project already uses that subdomain' });
     }
-    if ((RESERVED_SLUGS as readonly string[]).includes(host)) {
+    // Reserved for Shipway's own pages, which are only on the main domain.
+    if (baseDomainId === null && (RESERVED_SLUGS as readonly string[]).includes(label)) {
       return reply.code(409).send({ error: 'this name is reserved' });
     }
-    // Compared against every other project's EFFECTIVE host, not just its slug: a project that has
-    // itself been moved has freed its slug, and is occupying its subdomain instead.
-    const taken = app.db
-      .select({ id: projects.id, slug: projects.slug, subdomain: projects.subdomain })
-      .from(projects)
-      .all()
-      .some((other) => other.id !== id && projectHost(other) === host);
+    const baseError = baseDomainProblem(app, baseDomainId);
+    if (baseError) {
+      return reply.code(409).send({ error: baseError });
+    }
+    // Compared by full address, so the same name can be used under two base domains. Before the main
+    // domain is set there is no address yet, and the names alone are compared.
+    const base = projectBaseDomain(app.db, { baseDomainId });
+    const taken = base === null
+      ? app.db.select().from(projects).all().some((other) => other.id !== id && other.baseDomainId === null && projectHost(other) === label)
+      : hostTakenBy(app.db, projectDomain({ slug: existing.slug, subdomain }, base), id) !== null;
     if (taken) {
       return reply.code(409).send({ error: 'subdomain already in use' });
     }
 
-    app.db.update(projects).set({ subdomain }).where(eq(projects.id, id)).run();
+    app.db.update(projects).set({ subdomain, baseDomainId }).where(eq(projects.id, id)).run();
 
     let move;
     try {
@@ -740,7 +789,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       // Nothing on the host moved (see `changeProjectSubdomain` — every failure path restores what
       // it touched), so the row must go back too rather than advertising a domain nginx never
       // learned about.
-      app.db.update(projects).set({ subdomain: existing.subdomain }).where(eq(projects.id, id)).run();
+      app.db.update(projects).set({ subdomain: existing.subdomain, baseDomainId: existing.baseDomainId }).where(eq(projects.id, id)).run();
       const step = err instanceof ProvisionError ? err.step : 'unknown';
       return reply.code(502).send({ error: 'could not move the project', step, detail: toErrorMessage(err) });
     }
@@ -778,7 +827,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     if (!updated) {
       return reply.code(500).send({ error: 'failed to update project' });
     }
-    return { project: toPublicProject(updated), move, envRewritten, envApplied };
+    return { project: toPublicProject(app.db, updated), move, envRewritten, envApplied };
   });
 
   app.delete('/api/projects/:id', async (request, reply) => {

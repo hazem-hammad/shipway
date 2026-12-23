@@ -21,6 +21,9 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { projects } from '../db/schema.js';
 import { getSetting } from '../db/settings.js';
+import { hashApiToken } from '../lib/apitokens.js';
+import { projectOptions } from '../lib/projectoptions.js';
+import { matchesWatchPaths, pushedFiles, skipsDeploy } from '../lib/watchpaths.js';
 import { recordAudit } from '../services/audit.js';
 import { verifyWebhookSignature, type GithubAppConfig } from '../services/github.js';
 
@@ -48,6 +51,10 @@ const pushPayloadSchema = z.object({
 export async function webhookRoutes(app: FastifyInstance): Promise<void> {
   // Scoped raw-body parser — see the module doc comment above.
   app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_request, body, done) => {
+    done(null, body);
+  });
+  // A deploy hook is called by all kinds of programs, with any content type or none.
+  app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) => {
     done(null, body);
   });
 
@@ -106,8 +113,16 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
     if (matchingProjects.length === 0) {
       return reply.code(200).send({ ignored: true });
     }
+    if (skipsDeploy(payload.head_commit?.message)) {
+      return reply.code(200).send({ ignored: true, reason: 'the commit asks not to be deployed' });
+    }
+    const files = pushedFiles(parsedJson);
+    const changedProjects = matchingProjects.filter((project) => files === null || matchesWatchPaths(projectOptions(project).watchPaths, files));
+    if (changedProjects.length === 0) {
+      return reply.code(200).send({ ignored: true, reason: 'no watched file changed' });
+    }
 
-    const deployed = matchingProjects.map((project) => {
+    const deployed = changedProjects.map((project) => {
       const deploymentId = app.queue.enqueue({
         projectId: project.id,
         trigger: 'push',
@@ -128,5 +143,46 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
     });
 
     return reply.code(200).send({ deployed });
+  });
+
+  /**
+   * A project's deploy hook: a secret address that any Git host or script can call to deploy it. A push
+   * payload (GitLab, Bitbucket's `ref`-style hosts, Gitea) is read when there is one, so other branches,
+   * unwatched files and `[skip deploy]` are left out as they are for GitHub.
+   */
+  app.post('/api/webhooks/deploy/:secret', async (request, reply) => {
+    const { secret } = request.params as { secret: string };
+    const project = app.db.select().from(projects).where(eq(projects.deployHookHash, hashApiToken(secret))).get();
+    if (!project) {
+      return reply.code(404).send({ error: 'unknown deploy hook' });
+    }
+
+    let payload: { ref?: unknown; after?: unknown; checkout_sha?: unknown; commits?: { message?: unknown }[] } = {};
+    try {
+      const parsed: unknown = Buffer.isBuffer(request.body) && request.body.length > 0 ? JSON.parse(request.body.toString('utf8')) : {};
+      if (typeof parsed === 'object' && parsed !== null) payload = parsed;
+    } catch {
+      // Not JSON: a plain call, which deploys.
+    }
+    const ignored = (reason: string) => reply.code(200).send({ ignored: true, reason });
+    if (typeof payload.ref === 'string') {
+      if (payload.ref !== `refs/heads/${project.branch}`) return ignored('another branch');
+      if (payload.after === DELETED_BRANCH_SHA) return ignored('the branch was deleted');
+      const last = Array.isArray(payload.commits) ? payload.commits.at(-1)?.message : undefined;
+      if (typeof last === 'string' && skipsDeploy(last)) return ignored('the commit asks not to be deployed');
+      const files = pushedFiles(payload);
+      if (files !== null && !matchesWatchPaths(projectOptions(project).watchPaths, files)) return ignored('no watched file changed');
+    }
+
+    const deploymentId = app.queue.enqueue({ projectId: project.id, trigger: 'push' });
+    recordAudit(app.db, {
+      actorId: null,
+      actorName: 'deploy hook',
+      action: 'deploy.trigger',
+      targetType: 'project',
+      targetName: project.slug,
+      meta: { trigger: 'push', deploymentId },
+    });
+    return reply.code(202).send({ deploymentId });
   });
 }

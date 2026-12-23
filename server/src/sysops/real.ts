@@ -1,6 +1,6 @@
 import { execa } from 'execa';
 import { AbortedError } from '../lib/aborted-error.js';
-import { assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
+import { assertDomainName, assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
 import type { SysOps, UnitAction, UnitStatus } from './types.js';
 
 const PHP_VERSION_RE = /^8\.[0-9]+$/;
@@ -10,6 +10,23 @@ const MAX_JOURNAL_LINES = 1000;
 /** SIGKILL escalation delay if a `signal`-aborted restart's process group doesn't exit promptly
  * after the SIGTERM `cancelSignal` sends — mirrors `deploy/runshell.ts`/`services/git.ts`. */
 const CANCEL_FORCE_KILL_DELAY_MS = 5000;
+
+/** certbot waits 30 s for DNS and may queue behind a renewal. */
+const CERT_TIMEOUT_MS = 5 * 60_000;
+
+/** The lines of certbot's output that say what went wrong, without its boilerplate or the token. */
+export function certFailure(output: string, secret?: string): string {
+  const clean = secret ? output.split(secret).join('[redacted]') : output;
+  if (/unknown verb/i.test(clean)) {
+    return "this server's root helper is older than Shipway: install setup/shipway-sysops to /usr/local/bin as root (see DEPLOYMENT.md), then retry";
+  }
+  const lines = clean
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !/^(Saving debug log|Ask for help|See the logfile|Some challenges have failed|- - -|Requesting a certificate|usage:|shipway-sysops \S+ <)/.test(line));
+  const detail = lines.filter((line) => /^(Detail|Type|Domain|Hint|Error|An unexpected error|.*(error|too many|failed|invalid|refus))/i.test(line));
+  return (detail.length > 0 ? detail : lines).join(' ').slice(0, 500) || 'the certificate request failed';
+}
 
 /**
  * RealSysOps performs privileged system mutations by shelling out via
@@ -110,6 +127,45 @@ export class RealSysOps implements SysOps {
 
   async syncPgAdminServers(payload: string): Promise<void> {
     await this.run('sudo', ['shipway-sysops', 'pgadmin-sync'], { input: payload });
+  }
+
+  async issueWildcardCert(domain: string, email: string, cloudflareToken: string): Promise<void> {
+    assertDomainName(domain);
+    // The token goes on stdin: an argument would be visible to every user on the machine.
+    await this.runCert(['cert-wildcard', domain, email], cloudflareToken);
+  }
+
+  async issueHostCert(host: string, email: string): Promise<void> {
+    assertDomainName(host);
+    await this.runCert(['cert-host', host, email]);
+  }
+
+  async removeCert(name: string): Promise<void> {
+    assertDomainName(name);
+    await this.runCert(['cert-remove', name]);
+  }
+
+  async certExpiry(name: string): Promise<number | null> {
+    assertDomainName(name);
+    try {
+      const result = await this.run('sudo', ['shipway-sysops', 'cert-expiry', name], { reject: false });
+      const end = Date.parse(result.stdout.trim().replace(/^notAfter=/, ''));
+      return result.exitCode === 0 && !Number.isNaN(end) ? end : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Runs a certificate verb and turns a failure into certbot's own explanation. */
+  private async runCert(args: string[], input?: string): Promise<void> {
+    const result = await this.run('sudo', ['shipway-sysops', ...args], {
+      reject: false,
+      timeout: CERT_TIMEOUT_MS,
+      ...(input === undefined ? {} : { input }),
+    });
+    if (result.exitCode === 0) return;
+    if (result.timedOut) throw new Error('the certificate request took too long');
+    throw new Error(certFailure(`${result.stdout}\n${result.stderr}`, input));
   }
 
   async readCrontab(): Promise<string> {

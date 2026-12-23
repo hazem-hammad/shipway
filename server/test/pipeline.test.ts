@@ -1437,3 +1437,36 @@ describe('runDeploy — notification summary in the deploy log', () => {
     expect(lines.some((line) => line.includes('notification:'))).toBe(false);
   });
 });
+
+describe('runDeploy — project options', () => {
+  async function deployWith(options: object, status: number, extra: object = {}) {
+    const fixtureDir = tmpDir('shipway-pipeline-fixture');
+    await makeFixtureRepo(fixtureDir, '<h1>v1</h1>\n');
+    let checks = 0;
+    const { cfg, db, logger, deps } = makeHarness({
+      fetchHttp: () => {
+        checks += 1;
+        return Promise.resolve({ status });
+      },
+    });
+    const projectId = insertProject(db, { slug: 'site', type: 'static', healthCheckPath: '/' });
+    db.update(projects).set({ repo: fileUrl(fixtureDir), options, ...extra }).where(eq(projects.id, projectId)).run();
+    for (let i = 1; i <= 6; i++) fs.mkdirSync(path.join(cfg.appsDir, 'site/releases', `2020010100000${String(i)}`), { recursive: true });
+    const result = await runDeploy(deps, insertDeployment(db, { projectId, trigger: 'push' }), logger, new AbortController().signal);
+    return { result, checks, releases: fs.readdirSync(path.join(cfg.appsDir, 'site/releases')).length };
+  }
+
+  it('checks as many times as asked, and keeps as many releases as asked', async () => {
+    expect(await deployWith({ healthTries: 2 }, 500)).toMatchObject({ result: 'failed', checks: 2 });
+    expect(await deployWith({ releasesToKeep: 3 }, 200)).toMatchObject({ result: 'success', checks: 1, releases: 3 });
+  });
+
+  it.each([
+    ['a password it does not have', {}, 401, {}, 'failed', 5],
+    ['its own password', {}, 401, { authEnabled: true }, 'success', 1],
+    ['its own IP list', { allowedIps: ['10.0.0.0/8'] }, 403, {}, 'success', 1],
+    ['its own maintenance page', { maintenance: true }, 503, {}, 'success', 0],
+  ])('tells a broken site from one that answered with %s', async (_name, options, status, extra, result, checks) => {
+    expect(await deployWith(options, status, extra)).toMatchObject({ result, checks });
+  });
+});

@@ -18,6 +18,8 @@ import { assertSlug, htpasswdPath, renderAppUnit, renderDefaultVhost, renderNgin
 import { renderHtpasswd } from '../system/htpasswd.js';
 import type { DnsClient } from './cloudflare.js';
 import { projectDomain } from '../lib/domain.js';
+import { projectOptions } from '../lib/projectoptions.js';
+import { baseDomainRow, deleteOwnRecord, dnsForProject, domainsOf, projectBaseDomain } from './addresses.js';
 import { syncCrontab } from './cron.js';
 import { isReservedDbName } from './dbconn.js';
 import { connectionForDatabase } from './dbconnections.js';
@@ -29,6 +31,10 @@ export interface ProvisionDeps {
   cfg: Config;
   sysops: SysOps;
   dns: DnsClient | null;
+  /** A DNS client for the zone of another base domain; see `services/addresses.ts`. */
+  dnsForZone?: (token: string, zoneId: string) => DnsClient | null;
+  /** The DNS client for whichever zone holds `host`, or `null` when Shipway can edit none. */
+  dnsForHost?: (host: string) => Promise<DnsClient | null>;
   /** Needed only by `deprovisionProject`, to DROP the project's databases rather than merely losing
    * the rows to the FK cascade. Optional so `provisionProject` and its tests, which never touch a
    * database engine, don't have to supply one — but the delete route always does. */
@@ -134,22 +140,25 @@ export function phpBinDir(phpVersion: string): string {
 }
 
 /**
- * Reads `base_domain`/`server_ip` from settings, throwing a `ProvisionError` (step `'settings'`) if
- * either is unset — provisioning can't proceed without them.
+ * The base domain `project` is under and this server's address, throwing a `ProvisionError` (step
+ * `'settings'`) when either is missing or the base domain has no certificate yet.
  */
-function requireDomainSettings(db: ShipwayDb): { baseDomain: string; serverIp: string } {
-  const baseDomain = getSetting<string>(db, 'base_domain');
+function requireDomainSettings(db: ShipwayDb, project: ProjectRow): { baseDomain: string; serverIp: string } {
+  const baseDomain = requireBaseDomain(db, project);
   const serverIp = getSetting<string>(db, 'server_ip');
-  if (!baseDomain || !serverIp) {
+  if (!serverIp) {
     throw new ProvisionError('settings', 'base_domain and server_ip settings must be configured before provisioning');
+  }
+  if (project.baseDomainId !== null && baseDomainRow(db, project.baseDomainId)?.status !== 'active') {
+    throw new ProvisionError('settings', `${baseDomain} has no certificate yet`);
   }
   return { baseDomain, serverIp };
 }
 
-function requireBaseDomain(db: ShipwayDb): string {
-  const baseDomain = getSetting<string>(db, 'base_domain');
+function requireBaseDomain(db: ShipwayDb, project: ProjectRow): string {
+  const baseDomain = projectBaseDomain(db, project);
   if (!baseDomain) {
-    throw new ProvisionError('settings', 'base_domain setting must be configured');
+    throw new ProvisionError('settings', 'base_domain and server_ip settings must be configured before provisioning');
   }
   return baseDomain;
 }
@@ -179,6 +188,8 @@ async function syncHtpasswd(deps: ProvisionDeps, project: ProjectRow): Promise<v
 
 /** Pure render of a project's vhost content — no filesystem/sysops interaction. */
 function renderVhostContent(deps: ProvisionDeps, project: ProjectRow, domain: string, certName: string): string {
+  const extras = domainsOf(deps.db, project.id);
+  const main = extras.find((extra) => extra.isMain && extra.status === 'active')?.host ?? domain;
   return renderNginxVhost({
     slug: project.slug,
     domain,
@@ -189,7 +200,35 @@ function renderVhostContent(deps: ProvisionDeps, project: ProjectRow, domain: st
     port: project.port ?? undefined,
     certName,
     authEnabled: authIsActive(project),
+    ...(project.defaultDomainMode === 'redirect' && main !== domain ? { redirectTo: main } : {}),
+    extraHosts: extras.map((extra) => ({
+      host: extra.host,
+      certName: extra.certName,
+      checkToken: domainCheckToken(extra.id),
+      ...(extra.mode === 'redirect' ? { redirectTo: main } : {}),
+    })),
+    options: projectOptions(project),
   });
+}
+
+/** What a custom domain answers at `/.well-known/shipway`: enough to know it reached this server. */
+export function domainCheckToken(domainId: number): string {
+  return `shipway-domain-${String(domainId)}`;
+}
+
+/** The vhost a project should have right now, from what is stored. */
+export function currentVhost(deps: ProvisionDeps, projectId: number): string {
+  const project = getProjectOrThrow(deps.db, projectId);
+  const baseDomain = requireBaseDomain(deps.db, project);
+  return renderVhostContent(deps, project, projectDomain(project, baseDomain), baseDomain);
+}
+
+/** Installs the vhost a project should have right now. `previousContent` is put back if nginx refuses
+ * the new one, so take it with {@link currentVhost} before changing anything. */
+export async function reinstallVhost(deps: ProvisionDeps, projectId: number, previousContent: string): Promise<void> {
+  const project = getProjectOrThrow(deps.db, projectId);
+  const baseDomain = requireBaseDomain(deps.db, project);
+  await writeVhost(deps, project, projectDomain(project, baseDomain), baseDomain, previousContent);
 }
 
 /**
@@ -206,7 +245,16 @@ function renderVhostContent(deps: ProvisionDeps, project: ProjectRow, domain: st
  *
  * Either way, throws a `ProvisionError` (step `'nginx-test'`) carrying the raw `nginx -t` output.
  */
-async function writeVhost(
+async function writeVhost(...args: Parameters<typeof writeVhostUnlocked>): Promise<void> {
+  // One at a time: `nginx -t` reads every site, so it would blame this one for a half-made other.
+  const run = vhostWrites.then(() => writeVhostUnlocked(...args));
+  vhostWrites = run.catch(() => undefined);
+  return run;
+}
+
+let vhostWrites: Promise<unknown> = Promise.resolve();
+
+async function writeVhostUnlocked(
   deps: ProvisionDeps,
   project: ProjectRow,
   domain: string,
@@ -255,6 +303,11 @@ export async function resolveDnsOutcome(dns: DnsClient | null, domain: string, s
   try {
     const existing = await dns.findARecord(domain);
     if (existing) {
+      const ip = await dns.recordIp?.(domain);
+      if (ip && ip !== serverIp) {
+        const error = `${domain} already has a DNS record pointing at ${ip}, not at this server (${serverIp}). Change or delete that record first.`;
+        return { attempted: true, created: false, existed: true, error };
+      }
       return { attempted: true, created: false, existed: true };
     }
     await dns.createARecord(domain, serverIp);
@@ -276,6 +329,7 @@ async function writeAppUnit(deps: ProvisionDeps, project: ProjectRow): Promise<v
     nodeBin: nodeBinDir(deps.cfg, nodeVersion),
     startCmd: project.startCmd ?? 'npm start',
     port: project.port,
+    options: projectOptions(project),
   });
 
   await deps.sysops.installFile(appUnitPath(project.slug), content);
@@ -344,10 +398,10 @@ export async function provisionProject(deps: ProvisionDeps, projectId: number): 
   const project = getProjectOrThrow(deps.db, projectId);
   assertSlug(project.slug);
 
-  const { baseDomain, serverIp } = requireDomainSettings(deps.db);
+  const { baseDomain, serverIp } = requireDomainSettings(deps.db, project);
   const domain = projectDomain(project, baseDomain);
 
-  const dnsOutcome = await resolveDnsOutcome(deps.dns, domain, serverIp);
+  const dnsOutcome = await resolveDnsOutcome(dnsForProject(deps, project), domain, serverIp);
   if (dnsOutcome.error) {
     throw new ProvisionError('dns', `DNS record creation failed for ${domain}: ${dnsOutcome.error}`);
   }
@@ -385,7 +439,7 @@ export async function provisionProject(deps: ProvisionDeps, projectId: number): 
  */
 export async function refreshProjectConfig(deps: ProvisionDeps, projectId: number, previous: ProjectRow): Promise<void> {
   const project = getProjectOrThrow(deps.db, projectId);
-  const baseDomain = requireBaseDomain(deps.db);
+  const baseDomain = requireBaseDomain(deps.db, project);
   const domain = projectDomain(project, baseDomain);
 
   const previousContent = renderVhostContent(deps, previous, domain, baseDomain);
@@ -447,24 +501,27 @@ export async function changeProjectSubdomain(
   const project = getProjectOrThrow(deps.db, projectId);
   assertSlug(project.slug);
 
-  const { baseDomain, serverIp } = requireDomainSettings(deps.db);
+  const { baseDomain, serverIp } = requireDomainSettings(deps.db, project);
+  const previousBase = requireBaseDomain(deps.db, previous);
   const domain = projectDomain(project, baseDomain);
-  const previousDomain = projectDomain(previous, baseDomain);
+  const previousDomain = projectDomain(previous, previousBase);
+  const dns = dnsForProject(deps, project);
+  const previousDns = dnsForProject(deps, previous);
 
-  const dnsOutcome = await resolveDnsOutcome(deps.dns, domain, serverIp);
+  const dnsOutcome = await resolveDnsOutcome(dns, domain, serverIp);
   if (dnsOutcome.error) {
     throw new ProvisionError('dns', `DNS record creation failed for ${domain}: ${dnsOutcome.error}`);
   }
 
-  const previousContent = renderVhostContent(deps, previous, previousDomain, baseDomain);
+  const previousContent = renderVhostContent(deps, previous, previousDomain, previousBase);
   try {
     await writeVhost(deps, project, domain, baseDomain, previousContent);
   } catch (err) {
-    if (dnsOutcome.created && deps.dns) {
+    if (dnsOutcome.created && dns) {
       // Best-effort: the throw below is the outcome that matters, and a failure to undo the record
       // must not replace the real error (the nginx output) with a DNS one.
       try {
-        await deps.dns.deleteARecord(domain);
+        await dns.deleteARecord(domain);
       } catch {
         /* leaves a record pointing here for a domain nginx does not serve — harmless */
       }
@@ -476,10 +533,10 @@ export async function changeProjectSubdomain(
   let staleRecordWarning: string | undefined;
   // The `previousDomain !== domain` guard is not decoration: without it a no-op "move" would delete
   // the record it had just confirmed.
-  if (deps.dns && previousDomain !== domain) {
+  if (previousDns && previousDomain !== domain) {
     try {
-      if (await deps.dns.findARecord(previousDomain)) {
-        await deps.dns.deleteARecord(previousDomain);
+      if (await previousDns.findARecord(previousDomain)) {
+        await deleteOwnRecord(previousDns, previousDomain, serverIp);
         oldRecordRemoved = true;
       }
     } catch (err) {
@@ -550,12 +607,21 @@ export async function deprovisionProject(deps: ProvisionDeps, projectId: number)
   await attempt(() => deps.sysops.removeFile(htpasswdPath(project.slug)));
   await attempt(() => deps.sysops.reloadNginx());
 
-  if (deps.dns) {
-    const baseDomain = getSetting<string>(deps.db, 'base_domain');
-    if (baseDomain) {
-      const domain = projectDomain(project, baseDomain);
-      await attempt(() => deps.dns!.deleteARecord(domain));
+  const serverIp = getSetting<string>(deps.db, 'server_ip');
+  const baseDomain = projectBaseDomain(deps.db, project);
+  const dns = dnsForProject(deps, project);
+  if (dns && baseDomain) {
+    await attempt(() => deleteOwnRecord(dns, projectDomain(project, baseDomain), serverIp));
+  }
+  // The project's own domains: their rows go with the project below, so this is the last chance.
+  for (const domain of domainsOf(deps.db, projectId)) {
+    if (domain.dnsRecord === 'created') {
+      await attempt(async () => {
+        const zone = await deps.dnsForHost?.(domain.host);
+        if (zone) await deleteOwnRecord(zone, domain.host, serverIp);
+      });
     }
+    if (domain.certName === domain.host) await attempt(() => deps.sysops.removeCert(domain.host));
   }
 
   // The project's databases. Without this they were only ever lost to the `databases.project_id` FK

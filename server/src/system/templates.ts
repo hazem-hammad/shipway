@@ -12,6 +12,8 @@
  * crontab line structure.
  */
 
+import { DEFAULT_PROJECT_OPTIONS, projectOptionsSchema, type ProjectOptions } from '../lib/projectoptions.js';
+
 /** Project slugs: lowercase alphanumeric + hyphens, 1-40 chars, no leading/trailing hyphen. */
 export const SLUG_RE = /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/;
 
@@ -31,6 +33,10 @@ function assertWorkerName(name: string): void {
 }
 
 const HOSTNAME_RE = /^[a-z0-9.-]+$/i;
+
+/** Where the root helper has certbot put its challenge files; the same path is fixed in
+ * `setup/shipway-sysops`. */
+export const ACME_WEBROOT = '/var/lib/shipway-acme';
 
 function assertHostname(value: string, label: string): void {
   if (!HOSTNAME_RE.test(value)) {
@@ -121,6 +127,21 @@ export interface VhostInput {
   certName: string; // e.g. 'intcore.dev' -> /etc/letsencrypt/live/<certName>/
   /** When true, the https server block gets `auth_basic` pointed at this project's htpasswd file. */
   authEnabled?: boolean;
+  /** Sends visitors of `domain` to this host instead of serving them. */
+  redirectTo?: string;
+  /** The project's own domains, besides `domain`. */
+  extraHosts?: ExtraHost[];
+  options?: ProjectOptions;
+}
+
+export interface ExtraHost {
+  host: string;
+  /** `null` while it has no certificate: it then answers only the reachability check and Let's
+   * Encrypt's challenge. */
+  certName: string | null;
+  /** What `/.well-known/shipway` answers, so Shipway can tell that the domain reaches this server. */
+  checkToken: string;
+  redirectTo?: string;
 }
 
 /**
@@ -146,7 +167,7 @@ function releaseRoot(appsDir: string, slug: string, publicDir: string): string {
  */
 const DOTFILE_DENY_LOCATION = [`    location ~ /\\.(?!well-known) {`, `        deny all;`, `    }`].join('\n');
 
-function phpBody(root: string, phpVersion: string): string {
+function phpBody(root: string, phpVersion: string, options: ProjectOptions): string {
   return [
     `    root ${root};`,
     `    index index.php index.html;`,
@@ -161,11 +182,25 @@ function phpBody(root: string, phpVersion: string): string {
     `        include fastcgi_params;`,
     `        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;`,
     `        fastcgi_param DOCUMENT_ROOT $realpath_root;`,
+    ...(options.requestTimeoutSec === null ? [] : [`        fastcgi_read_timeout ${options.requestTimeoutSec}s;`]),
+    ...phpLimits(options),
     `    }`,
   ].join('\n');
 }
 
-function proxyBody(port: number): string {
+/** nginx's own limits are not enough for PHP, which refuses a big upload or a long request itself. */
+function phpLimits(options: ProjectOptions): string[] {
+  const values: string[] = [];
+  if (options.maxUploadMb !== DEFAULT_PROJECT_OPTIONS.maxUploadMb) {
+    values.push(`upload_max_filesize=${options.maxUploadMb}M`, `post_max_size=${options.maxUploadMb}M`);
+  }
+  if (options.requestTimeoutSec !== null) values.push(`max_execution_time=${options.requestTimeoutSec}`);
+  // One PHP_VALUE per request: settings are separated by a line break inside the quoted string.
+  return values.length === 0 ? [] : [`        fastcgi_param PHP_VALUE "${values.join('\n')}";`];
+}
+
+function proxyBody(port: number, options: ProjectOptions): string {
+  const timeout = options.requestTimeoutSec ?? 120;
   return [
     `    location / {`,
     `        proxy_pass http://127.0.0.1:${port};`,
@@ -175,12 +210,13 @@ function proxyBody(port: number): string {
     `        proxy_http_version 1.1;`,
     `        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`,
     `        proxy_set_header X-Forwarded-Proto $scheme;`,
-    `        proxy_read_timeout 120s;`,
+    `        proxy_read_timeout ${timeout}s;`,
+    ...(options.requestTimeoutSec === null ? [] : [`        proxy_send_timeout ${timeout}s;`]),
     `    }`,
   ].join('\n');
 }
 
-function staticBody(root: string): string {
+function staticBody(root: string, options: ProjectOptions): string {
   return [
     `    root ${root};`,
     `    index index.html;`,
@@ -188,26 +224,106 @@ function staticBody(root: string): string {
     DOTFILE_DENY_LOCATION,
     ``,
     `    location / {`,
-    `        try_files $uri $uri/ /index.html;`,
+    options.spaFallback ? `        try_files $uri $uri/ /index.html;` : `        try_files $uri $uri.html $uri/ =404;`,
     `    }`,
   ].join('\n');
 }
 
-function vhostBody(i: VhostInput, root: string): string {
+function vhostBody(i: VhostInput, root: string, options: ProjectOptions): string {
   switch (i.type) {
     case 'php':
       assertPhpVersion(i.phpVersion);
-      return phpBody(root, i.phpVersion);
+      return phpBody(root, i.phpVersion, options);
     case 'node':
     case 'nextjs':
       if (i.port === undefined) {
         throw new Error(`Missing port for ${i.type} vhost`);
       }
       assertPort(i.port);
-      return proxyBody(i.port);
+      return proxyBody(i.port, options);
     case 'static':
-      return staticBody(root);
+      return staticBody(root, options);
   }
+}
+
+/** Text for an HTML page inside a double-quoted nginx string: `$` would start an nginx variable. */
+function pageText(value: string): string {
+  return value.replace(/[&<>"'$\\{}\r\n]/g, (char) => (char === '\r' || char === '\n' ? ' ' : `&#${String(char.charCodeAt(0))};`));
+}
+
+function maintenanceBody(options: ProjectOptions): string {
+  const message = pageText(options.maintenanceMessage.trim() || 'We are doing some maintenance and will be back shortly.');
+  const page =
+    `<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>` +
+    `<title>Maintenance</title></head><body dir='auto' style='font:18px/1.6 system-ui,sans-serif;max-width:32em;margin:20vh auto;padding:0 1.5em;text-align:center'>` +
+    `<p>${message}</p></body></html>`;
+  return [
+    `    error_page 503 @maintenance;`,
+    `    location / {`,
+    `        return 503;`,
+    `    }`,
+    `    location @maintenance {`,
+    `        default_type text/html;`,
+    `        return 503 "${page}";`,
+    `    }`,
+  ].join('\n');
+}
+
+/** Lines for the https server block that come from the project's options. */
+function optionLines(options: ProjectOptions): string[] {
+  const lines: string[] = [];
+  if (options.securityHeaders) {
+    lines.push(
+      `    add_header Strict-Transport-Security "max-age=31536000" always;`,
+      `    add_header X-Content-Type-Options "nosniff" always;`,
+      `    add_header X-Frame-Options "SAMEORIGIN" always;`,
+      `    add_header Referrer-Policy "strict-origin-when-cross-origin" always;`,
+    );
+  }
+  if (options.noindex) lines.push(`    add_header X-Robots-Tag "noindex, nofollow" always;`);
+  if (options.allowedIps.length > 0) {
+    lines.push(...options.allowedIps.map((range) => `    allow ${range};`), `    deny all;`);
+  }
+  for (const { from, to, permanent } of options.maintenance ? [] : options.redirects) {
+    lines.push(`    location = "${from}" {`, `        return ${permanent ? 301 : 302} "${to}";`, `    }`);
+  }
+  return lines.length === 0 ? [] : [...lines, ``];
+}
+
+/** The port 80 block of a domain with a certificate of its own, which is renewed over port 80. */
+function challengeBlock(extra: ExtraHost): string[] {
+  return [
+    `server {`,
+    `    listen 80;`,
+    `    server_name ${extra.host};`,
+    `    location /.well-known/acme-challenge/ {`,
+    `        root ${ACME_WEBROOT};`,
+    `    }`,
+    `    location = /.well-known/shipway {`,
+    `        default_type text/plain;`,
+    `        return 200 "${extra.checkToken}";`,
+    `    }`,
+    `    location / {`,
+    extra.certName === null ? `        return 404;` : `        return 301 https://$host$request_uri;`,
+    `    }`,
+    `}`,
+    ``,
+  ];
+}
+
+function redirectBlock(host: string, certName: string, target: string): string[] {
+  return [
+    `server {`,
+    `    listen 443 ssl http2;`,
+    `    server_name ${host};`,
+    ``,
+    `    ssl_certificate /etc/letsencrypt/live/${certName}/fullchain.pem;`,
+    `    ssl_certificate_key /etc/letsencrypt/live/${certName}/privkey.pem;`,
+    ``,
+    `    return 301 https://${target}$request_uri;`,
+    `}`,
+    ``,
+  ];
 }
 
 /** Renders a full nginx vhost (HTTP redirect + HTTPS server block) for one project. */
@@ -215,30 +331,34 @@ export function renderNginxVhost(i: VhostInput): string {
   assertSlug(i.slug);
   assertHostname(i.domain, 'domain');
   assertHostname(i.certName, 'certName');
+  if (i.redirectTo !== undefined) assertHostname(i.redirectTo, 'redirectTo');
+  const extraHosts = i.extraHosts ?? [];
+  for (const extra of extraHosts) {
+    assertHostname(extra.host, 'domain');
+    assertHostname(extra.checkToken, 'checkToken');
+    if (extra.certName !== null) assertHostname(extra.certName, 'certName');
+    if (extra.redirectTo !== undefined) assertHostname(extra.redirectTo, 'redirectTo');
+  }
   // Defense in depth: the API route schemas already validate `publicDir` (see
   // routes/projects.ts's `publicDirSchema`), but this renderer asserts it again itself, the same
   // way it asserts slug/domain/certName, so nothing that reaches this function unvalidated can ever
   // produce a config-injecting/path-escaping `root` directive.
   assertPublicDir(i.publicDir);
 
+  // Parsed again here for the same reason: these values end up in a root-owned config file.
+  const options = projectOptionsSchema.parse(i.options ?? {});
   const root = releaseRoot(i.appsDir, i.slug, i.publicDir);
-  const body = vhostBody(i, root);
+  const body = options.maintenance ? maintenanceBody(options) : vhostBody(i, root, options);
 
-  return [
-    `server {`,
-    `    listen 80;`,
-    `    server_name ${i.domain};`,
-    `    return 301 https://$host$request_uri;`,
-    `}`,
-    ``,
+  const served = (names: string[], certName: string): string[] => [
     `server {`,
     `    listen 443 ssl http2;`,
-    `    server_name ${i.domain};`,
+    `    server_name ${names.join(' ')};`,
     ``,
-    `    ssl_certificate /etc/letsencrypt/live/${i.certName}/fullchain.pem;`,
-    `    ssl_certificate_key /etc/letsencrypt/live/${i.certName}/privkey.pem;`,
+    `    ssl_certificate /etc/letsencrypt/live/${certName}/fullchain.pem;`,
+    `    ssl_certificate_key /etc/letsencrypt/live/${certName}/privkey.pem;`,
     ``,
-    `    client_max_body_size 200m;`,
+    `    client_max_body_size ${options.maxUploadMb}m;`,
     ``,
     `    access_log /var/log/nginx/shipway-${i.slug}.access.log;`,
     `    error_log /var/log/nginx/shipway-${i.slug}.error.log;`,
@@ -248,9 +368,36 @@ export function renderNginxVhost(i: VhostInput): string {
     ...(i.authEnabled
       ? [`    auth_basic "Restricted";`, `    auth_basic_user_file ${htpasswdPath(i.slug)};`, ``]
       : []),
+    ...optionLines(options),
     body,
     `}`,
     ``,
+  ];
+
+  // Names on the same certificate share one server block.
+  const groups = new Map<string, string[]>();
+  if (i.redirectTo === undefined) groups.set(i.certName, [i.domain]);
+  for (const extra of extraHosts) {
+    if (extra.certName === null || extra.redirectTo !== undefined) continue;
+    groups.set(extra.certName, [...(groups.get(extra.certName) ?? []), extra.host]);
+  }
+
+  const ownCert = extraHosts.filter((extra) => extra.certName === null || extra.certName === extra.host);
+  const shared = extraHosts.filter((extra) => !ownCert.includes(extra)).map((extra) => extra.host);
+
+  return [
+    `server {`,
+    `    listen 80;`,
+    `    server_name ${[i.domain, ...shared].join(' ')};`,
+    `    return 301 https://$host$request_uri;`,
+    `}`,
+    ``,
+    ...[...groups].flatMap(([certName, names]) => served(names, certName)),
+    ...(i.redirectTo === undefined ? [] : redirectBlock(i.domain, i.certName, i.redirectTo)),
+    ...extraHosts.flatMap((extra) =>
+      extra.certName !== null && extra.redirectTo !== undefined ? redirectBlock(extra.host, extra.certName, extra.redirectTo) : [],
+    ),
+    ...ownCert.flatMap(challengeBlock),
   ].join('\n');
 }
 
@@ -296,6 +443,7 @@ export interface AppUnitInput {
   nodeBin: string; // /opt/node/22/bin
   startCmd: string;
   port: number;
+  options?: Pick<ProjectOptions, 'memoryMaxMb' | 'cpuQuotaPct' | 'stopTimeoutSec'>;
 }
 
 /** Renders the `shipway-app-<slug>.service` unit. */
@@ -324,6 +472,10 @@ export function renderAppUnit(i: AppUnitInput): string {
     `ExecStart=/bin/bash -lc 'export PATH=${i.nodeBin}:$PATH && exec ${i.startCmd}'`,
     `Restart=always`,
     `RestartSec=3`,
+    ...(i.options?.stopTimeoutSec ? [`TimeoutStopSec=${String(i.options.stopTimeoutSec)}`] : []),
+    // No swap past the limit: a leaking app is restarted instead of slowing the whole server down.
+    ...(i.options?.memoryMaxMb ? [`MemoryMax=${String(i.options.memoryMaxMb)}M`, `MemorySwapMax=0`] : []),
+    ...(i.options?.cpuQuotaPct ? [`CPUQuota=${String(i.options.cpuQuotaPct)}%`] : []),
     ``,
     `[Install]`,
     `WantedBy=multi-user.target`,

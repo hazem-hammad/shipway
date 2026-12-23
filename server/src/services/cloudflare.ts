@@ -18,6 +18,8 @@ export interface DnsClient {
   findARecord(fqdn: string): Promise<string | null>;
   /** Deletes the A record for `fqdn`, if any. Silent no-op when absent. */
   deleteARecord(fqdn: string): Promise<void>;
+  /** The address `fqdn`'s A record points at, or `null` without one. */
+  recordIp?(fqdn: string): Promise<string | null>;
 }
 
 const CLOUDFLARE_API_BASE = 'https://api.cloudflare.com/client/v4';
@@ -104,6 +106,15 @@ class CloudflareDnsClient implements DnsClient {
     return body.result[0]?.id ?? null;
   }
 
+  async recordIp(fqdn: string): Promise<string | null> {
+    const query = new URLSearchParams({ type: 'A', name: fqdn }).toString();
+    const body = await this.cfFetch<DnsRecord[]>(`/zones/${this.zoneId}/dns_records?${query}`, { method: 'GET' });
+    if (!body.success) {
+      throw new Error(`Cloudflare recordIp failed for ${fqdn}: ${JSON.stringify(body.errors)}`);
+    }
+    return body.result[0]?.content ?? null;
+  }
+
   async deleteARecord(fqdn: string): Promise<void> {
     const id = await this.findARecord(fqdn);
     if (id === null) {
@@ -114,6 +125,33 @@ class CloudflareDnsClient implements DnsClient {
       throw new Error(`Cloudflare deleteARecord failed for ${fqdn}: ${JSON.stringify(body.errors)}`);
     }
   }
+}
+
+export interface CloudflareZone {
+  id: string;
+  name: string;
+}
+
+/**
+ * The zone `host` belongs to, among those `token` can see: `shop.example.com` is looked up as itself,
+ * then as `example.com`. `null` when the token sees none of them.
+ */
+export async function findCloudflareZone(token: string, host: string, fetchImpl: typeof fetch = fetch): Promise<CloudflareZone | null> {
+  const labels = host.split('.');
+  for (let i = 0; i <= labels.length - 2; i++) {
+    const name = labels.slice(i).join('.');
+    const response = await fetchImpl(`${CLOUDFLARE_API_BASE}/zones?${new URLSearchParams({ name }).toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = (await response.json()) as CloudflareEnvelope<CloudflareZone[]>;
+    if (!body.success) {
+      throw new Error(`Cloudflare refused the token: ${body.errors?.map((error) => error.message).join(', ') || 'unknown error'}`);
+    }
+    const zone = body.result?.[0];
+    if (zone) return { id: zone.id, name: zone.name };
+  }
+  return null;
 }
 
 /**
@@ -174,6 +212,10 @@ export class FakeDnsClient implements DnsClient {
 
   async findARecord(fqdn: string): Promise<string | null> {
     return this.ids.get(fqdn) ?? null;
+  }
+
+  async recordIp(fqdn: string): Promise<string | null> {
+    return this.records.get(fqdn) ?? null;
   }
 
   async deleteARecord(fqdn: string): Promise<void> {

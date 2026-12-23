@@ -1,11 +1,12 @@
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { settings } from '../db/schema.js';
+import { baseDomains, settings } from '../db/schema.js';
 import { getSetting, setSetting } from '../db/settings.js';
 import type { ShipwayDb } from '../db/index.js';
 import { requireRole } from '../lib/authz.js';
 import { getActor, recordAudit } from '../services/audit.js';
+import { projectsOnMainDomain } from '../services/domains.js';
 
 /** Prefix used to mask secrets in `GET`/`PUT` responses (see `maskToken`). */
 const MASK_PREFIX = '•••';
@@ -75,6 +76,20 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     if (!parsed.success) {
       const fields = [...new Set(parsed.error.issues.map((issue) => issue.path.join('.') || 'body'))];
       return reply.code(400).send({ error: `invalid settings: ${fields.join(', ')}` });
+    }
+
+    // Projects answer on the main domain through files on disk and DNS records, which a changed
+    // setting does not move. Another domain is added beside it instead.
+    const currentBase = getSetting<string>(app.db, 'base_domain');
+    if (parsed.data.base_domain !== undefined && currentBase !== null && parsed.data.base_domain !== currentBase) {
+      const count = projectsOnMainDomain(app.db);
+      if (count > 0) {
+        const users = count === 1 ? '1 project is' : `${String(count)} projects are`;
+        return reply.code(409).send({ error: `${users} on ${currentBase}. Add the new domain under Settings > Domains and move them there first.` });
+      }
+      if (app.db.select().from(baseDomains).where(eq(baseDomains.name, parsed.data.base_domain)).get()) {
+        return reply.code(409).send({ error: 'this domain is already added as another base domain' });
+      }
     }
 
     const changedKeys: string[] = [];

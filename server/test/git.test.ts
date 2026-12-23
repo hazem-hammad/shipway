@@ -167,6 +167,27 @@ describe('makeGitOps (real git integration)', () => {
     expect(fs.existsSync(path.join(releaseDir, '.git'))).toBe(false);
   });
 
+  it('exportRelease of one folder makes it the root of the release, and says when it is missing', async () => {
+    const fixtureDir = tmpDir('shipway-git-fixture');
+    await makeFixtureRepo(fixtureDir, '<h1>root</h1>\n');
+    fs.mkdirSync(path.join(fixtureDir, 'apps/web'), { recursive: true });
+    fs.writeFileSync(path.join(fixtureDir, 'apps/web/index.html'), '<h1>web</h1>\n');
+    await execa('git', ['-C', fixtureDir, 'add', '-A']);
+    await execa('git', ['-C', fixtureDir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-m', 'web']);
+    const projectDir = tmpDir('shipway-git-project');
+    const gitOps = makeGitOps();
+    const { sha } = await gitOps.fetchBranchTip(projectDir, fileUrl(fixtureDir), 'main');
+
+    const releaseDir = path.join(tmpDir('shipway-git-release'), 'release-1');
+    await gitOps.exportRelease(projectDir, sha, releaseDir, undefined, 'apps/web');
+    expect(fs.readdirSync(releaseDir)).toEqual(['index.html']);
+    expect(fs.readFileSync(path.join(releaseDir, 'index.html'), 'utf8')).toBe('<h1>web</h1>\n');
+
+    for (const folder of ['apps/none', 'index.html']) {
+      await expect(gitOps.exportRelease(projectDir, sha, path.join(releaseDir, 'x'), undefined, folder)).rejects.toThrow(`no folder "${folder}"`);
+    }
+  });
+
   it('exportRelease of an older sha yields the older content', async () => {
     const fixtureDir = tmpDir('shipway-git-fixture');
     const firstSha = await makeFixtureRepo(fixtureDir, '<h1>v1</h1>\n');

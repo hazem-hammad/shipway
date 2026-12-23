@@ -27,6 +27,18 @@
 #                          nothing for the whitelist below to check. A host with
 #                          no pgAdmin installed succeeds and does nothing.
 #
+#   cert-wildcard <domain> <email>
+#                          Gets a certificate for *.<domain> and <domain>
+#                          through Cloudflare DNS. The Cloudflare token is
+#                          read from stdin and kept, root-only, for renewals.
+#   cert-host <host> <email>
+#                          Gets a certificate for one host over port 80, from
+#                          the fixed folder nginx serves challenges from.
+#   cert-remove <name>     Deletes a certificate made by one of the two verbs
+#                          above. Refused for any other certificate, and while
+#                          any nginx file still names it.
+#   cert-expiry <name>     Prints when a certificate ends.
+#
 # <dest> must match one of:
 #   /etc/nginx/sites-available/shipway-<slug>.conf
 #   /etc/nginx/sites-enabled/shipway-<slug>.conf
@@ -34,8 +46,8 @@
 #   /etc/nginx/shipway-auth/shipway-<slug>.htpasswd
 #
 # Anything else — an unknown verb, the wrong argument count, or a <dest>
-# outside the whitelist — prints an error to stderr and exits 2. Nothing is
-# ever written or removed outside those two directories/patterns.
+# outside the whitelist — prints an error to stderr and exits 2. The file verbs
+# never write or remove anything outside those patterns.
 
 set -euo pipefail
 
@@ -51,10 +63,25 @@ readonly HTPASSWD_DEST_RE='^/etc/nginx/shipway-auth/shipway-[a-z0-9-]+\.htpasswd
 readonly PGADMIN_PYTHON=/opt/pgadmin/venv/bin/python
 readonly PGADMIN_SYNC=/opt/pgadmin/sync-servers.py
 
+# A full lowercase domain name: no path, no leading dash, no wildcard.
+readonly DOMAIN_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
+readonly EMAIL_RE='^[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9][A-Za-z0-9.-]*$'
+readonly CLOUDFLARE_TOKEN_RE='^[A-Za-z0-9_-]{20,200}$'
+
+# Where nginx serves Let's Encrypt's challenges from (server/src/system/templates.ts).
+readonly ACME_WEBROOT=/var/lib/shipway-acme
+# One marker file per certificate made here, and one token file per wildcard. A certificate without a
+# marker (the main domain's, or one somebody made by hand) is never removed by this script.
+readonly CERT_STATE=/root/.secrets/shipway-certs
+
 usage() {
   echo "usage: shipway-sysops install-file <dest>   (content read from stdin)" >&2
   echo "       shipway-sysops remove-file <dest>" >&2
   echo "       shipway-sysops pgadmin-sync          (server list read from stdin)" >&2
+  echo "       shipway-sysops cert-wildcard <domain> <email>   (Cloudflare token read from stdin)" >&2
+  echo "       shipway-sysops cert-host <host> <email>" >&2
+  echo "       shipway-sysops cert-remove <name>" >&2
+  echo "       shipway-sysops cert-expiry <name>" >&2
 }
 
 # Exits 2 (with a message on stderr) unless $1 matches the nginx-vhost or
@@ -110,6 +137,81 @@ pgadmin_sync() {
   runuser -u pgadmin -- env HOME=/var/lib/pgadmin "$PGADMIN_PYTHON" "$PGADMIN_SYNC"
 }
 
+assert_domain() {
+  if [[ ${#1} -gt 253 || ! "$1" =~ $DOMAIN_RE ]]; then
+    echo "shipway-sysops: not a domain name: $1" >&2
+    exit 2
+  fi
+}
+
+assert_email() {
+  if [[ ! "$1" =~ $EMAIL_RE ]]; then
+    echo "shipway-sysops: not an email address: $1" >&2
+    exit 2
+  fi
+}
+
+# Refuses to take over a certificate this script did not make.
+claim_cert() {
+  install -d -m 0700 "$CERT_STATE"
+  if [[ -e "/etc/letsencrypt/live/$1" && ! -e "$CERT_STATE/$1.managed" ]]; then
+    echo "shipway-sysops: a certificate named $1 already exists and was not made by Shipway" >&2
+    exit 2
+  fi
+  : > "$CERT_STATE/$1.managed"
+}
+
+cert_wildcard() {
+  local domain="$1" email="$2" token
+  assert_domain "$domain"
+  assert_email "$email"
+  IFS= read -r token || true
+  if [[ ! "$token" =~ $CLOUDFLARE_TOKEN_RE ]]; then
+    echo "shipway-sysops: the Cloudflare token on stdin is missing or malformed" >&2
+    exit 2
+  fi
+  claim_cert "$domain"
+
+  local ini="$CERT_STATE/$domain.ini"
+  (umask 077; printf 'dns_cloudflare_api_token = %s\n' "$token" > "$ini")
+
+  certbot certonly -n --agree-tos --keep-until-expiring -m "$email" --cert-name "$domain" \
+    --dns-cloudflare --dns-cloudflare-credentials "$ini" --dns-cloudflare-propagation-seconds 30 \
+    -d "*.$domain" -d "$domain" < /dev/null
+}
+
+cert_host() {
+  local host="$1" email="$2"
+  assert_domain "$host"
+  assert_email "$email"
+  claim_cert "$host"
+  install -d -m 0755 "$ACME_WEBROOT"
+  certbot certonly -n --agree-tos --keep-until-expiring -m "$email" --cert-name "$host" \
+    --webroot -w "$ACME_WEBROOT" -d "$host" < /dev/null
+}
+
+cert_remove() {
+  local name="$1"
+  assert_domain "$name"
+  if [[ ! -e "$CERT_STATE/$name.managed" ]]; then
+    echo "shipway-sysops: $name is not a certificate made by Shipway; leaving it alone" >&2
+    exit 2
+  fi
+  if grep -RqsF "/etc/letsencrypt/live/$name/" /etc/nginx; then
+    echo "shipway-sysops: nginx still uses the certificate $name" >&2
+    exit 2
+  fi
+  if [[ -e "/etc/letsencrypt/live/$name" ]]; then
+    certbot delete -n --cert-name "$name" < /dev/null
+  fi
+  rm -f "$CERT_STATE/$name.managed" "$CERT_STATE/$name.ini"
+}
+
+cert_expiry() {
+  assert_domain "$1"
+  openssl x509 -enddate -noout -in "/etc/letsencrypt/live/$1/fullchain.pem"
+}
+
 if [[ $# -lt 1 ]]; then
   usage
   exit 2
@@ -135,6 +237,28 @@ case "$verb" in
       exit 2
     fi
     pgadmin_sync
+    ;;
+  cert-wildcard | cert-host)
+    if [[ $# -ne 3 ]]; then
+      usage
+      exit 2
+    fi
+    if [[ "$verb" == "cert-wildcard" ]]; then
+      cert_wildcard "$2" "$3"
+    else
+      cert_host "$2" "$3"
+    fi
+    ;;
+  cert-remove | cert-expiry)
+    if [[ $# -ne 2 ]]; then
+      usage
+      exit 2
+    fi
+    if [[ "$verb" == "cert-remove" ]]; then
+      cert_remove "$2"
+    else
+      cert_expiry "$2"
+    fi
     ;;
   *)
     echo "shipway-sysops: unknown verb: $verb" >&2

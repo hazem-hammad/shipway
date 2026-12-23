@@ -21,6 +21,7 @@ import { authRoutes } from './routes/auth.js';
 import { cloudflareRoutes } from './routes/cloudflare.js';
 import { cronRoutes } from './routes/cron.js';
 import { databaseRoutes, servicesRoutes } from './routes/databases.js';
+import { domainRoutes } from './routes/domains.js';
 import { dbConnectionRoutes } from './routes/dbconnections.js';
 import { deploymentRoutes } from './routes/deployments.js';
 import { gitRoutes } from './routes/git.js';
@@ -30,6 +31,7 @@ import { projectNotificationRoutes } from './routes/projectnotifications.js';
 import { overviewRoutes } from './routes/overview.js';
 import { folderRoutes } from './routes/folders.js';
 import { projectRoutes } from './routes/projects.js';
+import { runtimeRoutes } from './routes/runtime.js';
 import { serverRoutes } from './routes/server.js';
 import { settingsRoutes } from './routes/settings.js';
 import { tokenRoutes } from './routes/tokens.js';
@@ -37,9 +39,10 @@ import { userRoutes } from './routes/users.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import { workerRoutes } from './routes/workers.js';
 import { runAuditPurgeOnce, startAuditPurge, type AuditPurgeHandle } from './services/audit.js';
-import { FakeDnsClient, isBlankCredential, makeCloudflareClient, type DnsClient } from './services/cloudflare.js';
+import { FakeDnsClient, findCloudflareZone, isBlankCredential, makeCloudflareClient, type CloudflareZone, type DnsClient } from './services/cloudflare.js';
+import { DomainService, findDnsForHost, type DomainServiceDeps } from './services/domains.js';
 import { makeDbAdmin, type DbAdmin } from './services/dbprovision.js';
-import { ensureDefaultVhost } from './services/provisioner.js';
+import { ensureDefaultVhost, type ProvisionDeps } from './services/provisioner.js';
 import { notifyDeployCanceled, notifyDeployTerminal } from './services/deploynotify.js';
 import { describeOutcome } from './services/notifybus.js';
 import { makeGitOps, type GitOps } from './services/git.js';
@@ -72,6 +75,10 @@ declare module 'fastify' {
      * always see the latest stored credentials.
      */
     dns: () => DnsClient | null;
+    /** Everything `services/provisioner.ts` needs, read fresh. */
+    provisionDeps: () => ProvisionDeps & { dbAdmin: DbAdmin; secretBox: SecretBox };
+    /** Base domains and each project's own domains. */
+    domains: DomainService;
     /** The overall cap (ms) every route's direct `sendMail(...)` call site (invite, mail test-send,
      * notification-channel test-send) passes as `sendMail`'s `timeoutMs` (fix wave I2) — defaults to
      * `services/mailer.ts`'s `DEFAULT_MAIL_TIMEOUT_MS`, overridable per-app via `deps.mailSendTimeoutMs`
@@ -189,6 +196,10 @@ export async function buildApp(
     sysops?: SysOps;
     /** Test-only override: skips the default lazy `dns()` in favor of an injected function. */
     dns?: () => DnsClient | null;
+    /** Test-only overrides for finding a domain's Cloudflare zone, and for asking whether a domain
+     * reaches this server. */
+    findZone?: DomainServiceDeps['findZone'];
+    reaches?: DomainServiceDeps['reaches'];
     /** Test-only override for `app.mailSendTimeoutMs` (fix wave I2) — a short cap lets a test prove
      * an invite/test-send route still answers promptly against a hanging mail transport, instead of
      * waiting out the real `DEFAULT_MAIL_TIMEOUT_MS`. In production this is never passed. */
@@ -288,6 +299,51 @@ export async function buildApp(
   );
 
   const fetchImpl = deps.fetchImpl ?? fetch;
+
+  // The other zones: a base domain's own, or one found for a project's own domain. In dev mode, and
+  // for a test that brings its own `dns`, they all share that one client.
+  const dnsForZone = (token: string, zoneId: string): DnsClient | null =>
+    deps.dns || cfg.devMode ? app.dns() : makeCloudflareClient(token, zoneId, fetchImpl);
+  const findZone =
+    deps.findZone ??
+    ((token: string, host: string): Promise<CloudflareZone | null> =>
+      cfg.devMode
+        ? Promise.resolve({ id: 'dev-zone', name: host.split('.').slice(-2).join('.') })
+        : findCloudflareZone(token, host, fetchImpl));
+  app.decorate('provisionDeps', () => {
+    const provision: ProvisionDeps & { dbAdmin: DbAdmin; secretBox: SecretBox } = {
+      db: app.db,
+      cfg: app.cfg,
+      sysops: app.sysops,
+      dns: app.dns(),
+      dnsForZone,
+      dnsForHost: (host) => findDnsForHost(provision, findZone, host),
+      dbAdmin: app.dbAdmin,
+      secretBox: app.secretBox,
+    };
+    return provision;
+  });
+  app.decorate(
+    'domains',
+    new DomainService({
+      provision: () => app.provisionDeps(),
+      findZone,
+      reaches:
+        deps.reaches ??
+        (cfg.devMode
+          ? () => Promise.resolve(true)
+          : async (host, token) => {
+              try {
+                const res = await fetchImpl(`http://${host}/.well-known/shipway`, { signal: AbortSignal.timeout(10_000) });
+                return res.ok && (await res.text()).trim() === token;
+              } catch {
+                return false;
+              }
+            }),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, cfg.devMode ? 0 : ms)),
+    }),
+  );
+  app.domains.recover(app.db);
 
   // Resolves a project's clone URL: `repoUrl` (Task 8's Git-URL source) verbatim when set, else
   // `repo` ("owner/name") via the configured GitHub App's installation token. Throws a clear error
@@ -466,6 +522,8 @@ export async function buildApp(
   await app.register(gitRoutes);
   await app.register(githubRoutes, { fetchImpl: deps.fetchImpl, stateTtlMs: deps.githubStateTtlMs });
   await app.register(folderRoutes);
+  await app.register(domainRoutes);
+  await app.register(runtimeRoutes);
   await app.register(projectRoutes);
   await app.register(deploymentRoutes);
   await app.register(dbConnectionRoutes);

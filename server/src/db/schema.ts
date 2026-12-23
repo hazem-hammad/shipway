@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { blob, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { ProjectOptions } from '../lib/projectoptions.js';
 
 /**
  * Timestamp convention: all "*At" columns are stored as SQLite INTEGER epoch
@@ -115,7 +116,16 @@ export const projects = sqliteTable('projects', {
    * `projectDomain` rather than reaching for the column directly, so the fallback to `slug` is
    * applied in exactly one place.
    */
-  subdomain: text('subdomain').unique(),
+  subdomain: text('subdomain'),
+  /** Which base domain the built-in address is under. `NULL` is the main one (`base_domain` in
+   * settings), so projects that predate `base_domains` keep their address. */
+  baseDomainId: integer('base_domain_id').references(() => baseDomains.id, { onDelete: 'restrict' }),
+  /** `redirect` sends visitors of the built-in address to the project's main custom domain. */
+  defaultDomainMode: text('default_domain_mode', { enum: ['serve', 'redirect'] }).notNull().default('serve'),
+  /** Read through `lib/projectoptions.ts`, which fills in every default. */
+  options: text('options', { mode: 'json' }).$type<Partial<ProjectOptions>>().notNull().default(sql`'{}'`),
+  /** SHA-256 of the secret in this project's deploy hook URL; `NULL` when it has none. */
+  deployHookHash: text('deploy_hook_hash').unique(),
   /** Which product this project is part of (see `folders`). `NULL` — the default, and the value on
    * every row that predates this column — means ungrouped, which is a first-class state and not a
    * missing value: an instance that never makes a folder shows the same flat list it always did.
@@ -160,6 +170,42 @@ export const projects = sqliteTable('projects', {
   /** Git-URL source alternative to a GitHub App `repo` (Task 8): any https git URL, used verbatim
    * by the pipeline's `getCloneUrl` when set. `NULL` for GitHub-App-sourced projects. */
   repoUrl: text('repo_url'),
+  createdAt: integer('created_at', { mode: 'number' })
+    .notNull()
+    .$defaultFn(() => Date.now()),
+});
+
+/** Domains, besides the main one in settings, that projects can have their built-in address under. */
+export const baseDomains = sqliteTable('base_domains', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull().unique(),
+  zoneId: text('zone_id').notNull(),
+  /** `NULL` uses the instance's own Cloudflare token. */
+  tokenEncrypted: blob('token_encrypted', { mode: 'buffer' }),
+  /** State of the `*.<name>` certificate. Projects can only use an `active` one. */
+  status: text('status', { enum: ['pending', 'active', 'failed'] }).notNull().default('pending'),
+  error: text('error'),
+  createdAt: integer('created_at', { mode: 'number' })
+    .notNull()
+    .$defaultFn(() => Date.now()),
+});
+
+/** A project's own domains, besides its built-in address. */
+export const projectDomains = sqliteTable('project_domains', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  projectId: integer('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  host: text('host').notNull().unique(),
+  mode: text('mode', { enum: ['serve', 'redirect'] }).notNull().default('serve'),
+  /** The address the project is shown at and redirects go to. At most one per project. */
+  isMain: integer('is_main', { mode: 'boolean' }).notNull().default(false),
+  status: text('status', { enum: ['pending', 'active', 'failed'] }).notNull().default('pending'),
+  error: text('error'),
+  /** The certificate it is served with: its own (`host`), or a base domain's wildcard. */
+  certName: text('cert_name'),
+  /** Only a record Shipway `created` is deleted with the domain. */
+  dnsRecord: text('dns_record', { enum: ['created', 'existing', 'manual'] }).notNull().default('manual'),
   createdAt: integer('created_at', { mode: 'number' })
     .notNull()
     .$defaultFn(() => Date.now()),

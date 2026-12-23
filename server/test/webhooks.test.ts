@@ -325,3 +325,26 @@ describe('POST /api/webhooks/github', () => {
     await app.close();
   });
 });
+
+describe('POST /api/webhooks/github: watch paths', () => {
+  it('deploys only the projects whose files changed, and none when the commit says so', async () => {
+    const { app, cookie } = await buildWebhookTestApp();
+    const web = await createProject(app, cookie, { slug: 'web', repo: 'acme/widgets' });
+    const back = await createProject(app, cookie, { slug: 'back', repo: 'acme/widgets' });
+    for (const [id, watch] of [[web, 'apps/web/**'], [back, 'apps/back/**']] as const) {
+      await app.inject({ method: 'PATCH', url: `/api/projects/${String(id)}`, headers: { cookie }, payload: { options: { watchPaths: [watch] } } });
+    }
+    const commits = (file: string) => [{ added: [], modified: [file], removed: [] }];
+
+    const res = await postWebhook(app, WEBHOOK_SECRET, pushPayload({ commits: commits('apps/web/a.ts') }));
+    expect((res.json() as { deployed: number[] }).deployed).toHaveLength(1);
+    expect(app.db.select().from(deployments).all().map((row) => row.projectId)).toEqual([web]);
+
+    const none = await postWebhook(app, WEBHOOK_SECRET, pushPayload({ commits: commits('README.md') }));
+    expect(none.json()).toMatchObject({ ignored: true });
+    const skipped = await postWebhook(app, WEBHOOK_SECRET, pushPayload({ commits: commits('apps/web/a.ts'), head_commit: { message: 'x [skip deploy]' } }));
+    expect(skipped.json()).toMatchObject({ ignored: true });
+    expect(app.db.select().from(deployments).all()).toHaveLength(1);
+    await app.close();
+  });
+});

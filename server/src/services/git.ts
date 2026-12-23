@@ -49,8 +49,10 @@ export interface GitOps {
    *
    * `signal`, when given, is passed as `cancelSignal` to both halves of the `git archive | tar`
    * pipe, and an abort mid-export rejects with a clear cancellation error (see `fetchBranchTip`).
+   *
+   * `folder` exports only that folder of the repository, as if it were the whole of it.
    */
-  exportRelease(projectDir: string, sha: string, releaseDir: string, signal?: AbortSignal): Promise<void>;
+  exportRelease(projectDir: string, sha: string, releaseDir: string, signal?: AbortSignal, folder?: string): Promise<void>;
   /**
    * Lists the branches `url` advertises, plus the branch its `HEAD` points at, without cloning
    * anything — `git ls-remote`, so it's safe to call from a request handler while someone is still
@@ -187,12 +189,18 @@ export function makeGitOps(run: typeof execa = execa): GitOps {
       return { branches, defaultBranch };
     },
 
-    async exportRelease(projectDir, sha, releaseDir, signal) {
+    async exportRelease(projectDir, sha, releaseDir, signal, folder) {
       if (!SHA_RE.test(sha)) {
         throw new Error(`invalid sha: "${sha}"`);
       }
 
       const repoDir = join(projectDir, 'repo');
+      const tree = folder ? `${sha}:${folder}` : sha;
+      if (folder) {
+        const type = await run('git', ['-C', repoDir, 'cat-file', '-t', tree], { ...cancelableOpts(signal), reject: false });
+        if (signal?.aborted) throw canceledError();
+        if (type.stdout.trim() !== 'tree') throw new Error(`the repository has no folder "${folder}" at this commit`);
+      }
       await mkdir(releaseDir, { recursive: true });
       try {
         // `buffer: false` is load-bearing, not an optimization. execa buffers a subprocess's stdout
@@ -202,7 +210,7 @@ export function makeGitOps(run: typeof execa = execa): GitOps {
         // and killed the entire Shipway process with `Fatal JavaScript invalid size error`
         // (SIGILL/core dump, taking the dashboard and every other deploy down with it) instead of
         // failing the one deploy. Nothing reads this stdout: tar does, via the pipe.
-        await run('git', ['-C', repoDir, 'archive', sha], { ...cancelableOpts(signal), buffer: false }).pipe(
+        await run('git', ['-C', repoDir, 'archive', tree], { ...cancelableOpts(signal), buffer: false }).pipe(
           'tar',
           ['-x', '-C', releaseDir],
           cancelableOpts(signal),

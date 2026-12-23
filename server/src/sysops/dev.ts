@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
+import { assertDomainName, assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
 import type { SysOps, UnitAction, UnitStatus } from './types.js';
 
 /**
@@ -79,6 +79,32 @@ export class DevSysOps implements SysOps {
 
   async syncPgAdminServers(payload: string): Promise<void> {
     this.calls.push(`syncPgAdminServers (${Buffer.byteLength(payload, 'utf8')} bytes)`);
+  }
+
+  /** Names of the certificates "issued" here, with their end. */
+  readonly certs = new Map<string, number>();
+
+  async issueWildcardCert(domain: string, email: string, cloudflareToken: string): Promise<void> {
+    void cloudflareToken;
+    assertDomainName(domain);
+    this.calls.push(`issueWildcardCert ${domain} ${email}`);
+    this.certs.set(domain, Date.now() + 90 * 86_400_000);
+  }
+
+  async issueHostCert(host: string, email: string): Promise<void> {
+    assertDomainName(host);
+    this.calls.push(`issueHostCert ${host} ${email}`);
+    this.certs.set(host, Date.now() + 90 * 86_400_000);
+  }
+
+  async removeCert(name: string): Promise<void> {
+    assertDomainName(name);
+    this.calls.push(`removeCert ${name}`);
+    this.certs.delete(name);
+  }
+
+  async certExpiry(name: string): Promise<number | null> {
+    return this.certs.get(name) ?? null;
   }
 
   async readCrontab(): Promise<string> {

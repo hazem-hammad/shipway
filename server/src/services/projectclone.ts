@@ -27,9 +27,8 @@ import { and, isNull } from 'drizzle-orm';
 import type { Config } from '../config.js';
 import type { ShipwayDb } from '../db/index.js';
 import { cronJobs, databases, projectNotificationEvents, projectNotificationRecipients, projects, workers } from '../db/schema.js';
-import { getSetting } from '../db/settings.js';
 import { upsertEnvVars } from '../deploy/laravel.js';
-import { projectDomain } from '../lib/domain.js';
+import { builtInHost, hostTakenBy, mainHost } from './addresses.js';
 import type { SecretBox } from '../lib/secretbox.js';
 import type { SysOps } from '../sysops/types.js';
 import { allocatePort } from '../system/ports.js';
@@ -135,6 +134,8 @@ const COPIED_COLUMNS = [
   'authEnabled',
   'authUser',
   'authHash',
+  'baseDomainId',
+  'options',
 ] as const satisfies readonly (keyof ProjectRow)[];
 
 function errMessage(err: unknown): string {
@@ -190,7 +191,23 @@ export function rewriteEnvValues(envText: string, replacements: Map<string, stri
  */
 export function rewriteEnvDomain(envText: string, fromDomain: string, toDomain: string): string {
   if (fromDomain === toDomain) return envText;
-  return envText.split(fromDomain).join(toDomain);
+  // Never in the middle of a longer name: `shop.example.com` is not part of `myshop.example.com`.
+  return envText.replace(new RegExp(`(?<![A-Za-z0-9-])${escapeRegExp(fromDomain)}(?![A-Za-z0-9-])`, 'g'), () => toDomain);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+}
+
+/**
+ * {@link rewriteEnvDomain} for a project whose main address changes to or from a domain of its own.
+ * That domain can be a company's whole domain, so an email address at it and its other subdomains
+ * are left alone; `.example.com` (a cookie domain) is still moved.
+ */
+export function rewriteEnvHost(envText: string, fromHost: string, toHost: string): string {
+  if (fromHost === toHost) return envText;
+  const pattern = `(?<![A-Za-z0-9@-]|[A-Za-z0-9-]\\.)${escapeRegExp(fromHost)}(?![A-Za-z0-9-]|\\.[A-Za-z0-9])`;
+  return envText.replace(new RegExp(pattern, 'g'), () => toHost);
 }
 
 /**
@@ -470,6 +487,11 @@ export async function cloneProject(deps: CloneDeps, sourceId: number, input: Clo
   if (deps.db.select({ id: projects.id }).from(projects).where(eq(projects.slug, input.slug)).get()) {
     throw new CloneError('slug', 'slug already in use');
   }
+  const host = builtInHost(deps.db, { slug: input.slug, subdomain: null, baseDomainId: source.baseDomainId });
+  const takenBy = host === null ? null : hostTakenBy(deps.db, host);
+  if (takenBy) {
+    throw new CloneError('slug', `${host} is already used by ${takenBy}`);
+  }
 
   // Everything the caller could have got wrong is checked before anything is created.
   const plan = planDatabaseCopies(deps, sourceId, input.databases);
@@ -497,15 +519,17 @@ export async function cloneProject(deps: CloneDeps, sourceId: number, input: Clo
 
     const copies = await copyDatabases(deps, clone.id, plan);
 
-    const baseDomain = getSetting<string>(deps.db, 'base_domain');
     const sourceEnv = source.envEncrypted ? deps.secretBox.decrypt(source.envEncrypted) : '';
+    // A source with a main domain of its own has that in its env, and the clone must not claim it.
+    const cloneHost = builtInHost(deps.db, clone);
+    const sourceMain = mainHost(deps.db, source);
     const envText = buildCloneEnv(
-      sourceEnv,
+      cloneHost && sourceMain && sourceMain !== builtInHost(deps.db, source) ? rewriteEnvHost(sourceEnv, sourceMain, cloneHost) : sourceEnv,
       copies,
       plan.map((entry) => entry.source),
       deps.secretBox,
-      baseDomain ? projectDomain(source, baseDomain) : null,
-      baseDomain ? projectDomain(clone, baseDomain) : null,
+      builtInHost(deps.db, source),
+      builtInHost(deps.db, clone),
     );
     // Stored only. There is deliberately no `applyEnvToRunning` here: a clone has never been
     // deployed, so there is no `current` release holding old values and nothing to restart — the

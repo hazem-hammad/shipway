@@ -23,7 +23,8 @@ import type { ShipwayDb } from '../db/index.js';
 import { deployments, projects, workers } from '../db/schema.js';
 import { getSetting } from '../db/settings.js';
 import { AbortedError } from '../lib/aborted-error.js';
-import { projectDomain } from '../lib/domain.js';
+import { projectOptions, type ProjectOptions } from '../lib/projectoptions.js';
+import { mainHost } from '../services/addresses.js';
 import type { SecretBox } from '../lib/secretbox.js';
 import type { GitOps } from '../services/git.js';
 import { restartRuntime, restartWorkers, writeSharedEnv } from '../services/envapply.js';
@@ -457,9 +458,13 @@ function getProjectWorkers(db: ShipwayDb, projectId: number): WorkerRow[] {
   return db.select().from(workers).where(eq(workers.projectId, projectId)).all();
 }
 
-const HEALTH_CHECK_TRIES = 5;
-const HEALTH_CHECK_INTERVAL_MS = 3000;
-const WAIT_FOR_PORT_TIMEOUT_MS = 15000;
+/** Whether an answer means the site is up. php and static sites are checked through nginx, where a
+ * password or an IP list of the project's own turns this server away too. */
+function isHealthyStatus(status: number, project: ProjectRow, options: ProjectOptions): boolean {
+  if (status >= 200 && status < 400) return true;
+  if (isNodeLike(project.type)) return false;
+  return (status === 401 && project.authEnabled) || (status === 403 && options.allowedIps.length > 0);
+}
 
 /** How many journal lines to copy into the deploy log when a post-activate stage fails. Enough to
  * cover a crash-looping unit's last few boot attempts (a Nest/Next stack trace plus systemd's
@@ -521,8 +526,9 @@ function defaultWaitForPort(port: number, timeoutMs: number, signal?: AbortSigna
 
 /**
  * `healthCheckPath` set: polls the URL (node-like: `http://127.0.0.1:<port><path>`; php/static:
- * `https://<subdomain>.<baseDomain><path>`) up to 5 times, 3s apart, accepting any 2xx/3xx status.
- * Unset, node-like: waits up to 15s for the port to accept connections. Unset, php/static: skipped
+ * `https://<main address><path>`) as many times and as far apart as the project's options say (5 times,
+ * 3s apart by default), accepting any 2xx/3xx status.
+ * Unset, node-like: waits (15s by default) for the port to accept connections. Unset, php/static: skipped
  * (always healthy). `signal` short-circuits all of the above the moment it aborts — the fetch, the
  * between-retry sleep, and the port poll all bail immediately rather than running out their clock.
  *
@@ -532,19 +538,24 @@ function defaultWaitForPort(port: number, timeoutMs: number, signal?: AbortSigna
  * or the port never opened, with `signal` never aborted), so the caller can classify by error type
  * instead of re-checking the ambient flag later, once other unrelated stages may have run too.
  */
-async function runHealthCheck(deps: PipelineDeps, project: ProjectRow, signal: AbortSignal): Promise<boolean> {
+async function runHealthCheck(deps: PipelineDeps, project: ProjectRow, signal: AbortSignal, logger: DeployLogger): Promise<boolean> {
+  const options = projectOptions(project);
+  if (project.healthCheckPath && options.maintenance && !isNodeLike(project.type)) {
+    logger.line('skipped: the maintenance page is on, so the site cannot be checked from outside');
+    return true;
+  }
   if (project.healthCheckPath) {
     const url = isNodeLike(project.type)
       ? `http://127.0.0.1:${String(project.port)}${project.healthCheckPath}`
-      : `https://${projectDomain(project, getSetting<string>(deps.db, 'base_domain') ?? '')}${project.healthCheckPath}`;
+      : `https://${mainHost(deps.db, project) ?? ''}${project.healthCheckPath}`;
 
-    for (let attempt = 1; attempt <= HEALTH_CHECK_TRIES; attempt++) {
+    for (let attempt = 1; attempt <= options.healthTries; attempt++) {
       if (signal.aborted) {
         throw new AbortedError('health check canceled');
       }
       try {
         const res = await deps.fetchHttp(url, signal);
-        if (res.status >= 200 && res.status < 400) {
+        if (isHealthyStatus(res.status, project, options)) {
           return true;
         }
       } catch {
@@ -553,8 +564,8 @@ async function runHealthCheck(deps: PipelineDeps, project: ProjectRow, signal: A
       if (signal.aborted) {
         throw new AbortedError('health check canceled');
       }
-      if (attempt < HEALTH_CHECK_TRIES) {
-        await deps.sleep(HEALTH_CHECK_INTERVAL_MS, signal);
+      if (attempt < options.healthTries) {
+        await deps.sleep(options.healthIntervalSec * 1000, signal);
       }
     }
     return false;
@@ -565,7 +576,7 @@ async function runHealthCheck(deps: PipelineDeps, project: ProjectRow, signal: A
       return false;
     }
     const waitForPort = deps.waitForPort ?? defaultWaitForPort;
-    const healthy = await waitForPort(project.port, WAIT_FOR_PORT_TIMEOUT_MS, signal);
+    const healthy = await waitForPort(project.port, options.startTimeoutSec * 1000, signal);
     if (!healthy && signal.aborted) {
       // `waitForPort` only resolves `false` early like this by reacting to `signal` itself (see
       // `defaultWaitForPort`) — checked right here, immediately after the specific call that was
@@ -612,8 +623,8 @@ async function logFailureJournal(deps: PipelineDeps, logger: DeployLogger, proje
   }
 }
 
-/** Keeps the 5 newest release directories, deleting the rest — never the one `current` points at. */
-function pruneReleases(projectDir: string): void {
+/** Keeps the `count` newest release directories, deleting the rest — never the one `current` points at. */
+function pruneReleases(projectDir: string, count: number): void {
   const releasesDir = path.join(projectDir, 'releases');
   if (!fs.existsSync(releasesDir)) {
     return;
@@ -628,7 +639,7 @@ function pruneReleases(projectDir: string): void {
   const currentResolved = currentTarget ? path.resolve(currentTarget) : null;
 
   const names = fs.readdirSync(releasesDir).sort().reverse(); // timestamp names sort chronologically
-  const keep = new Set(names.slice(0, 5));
+  const keep = new Set(names.slice(0, count));
 
   for (const name of names) {
     if (keep.has(name)) {
@@ -695,7 +706,13 @@ async function runBuildPhase(
     logger.section('export');
     checkAborted(signal);
     releaseDir = path.join(projectDir, 'releases', releaseTimestamp(new Date()));
-    await deps.gitOps.exportRelease(projectDir, sha, releaseDir, signal);
+    const { rootDir } = projectOptions(project);
+    if (rootDir) {
+      logger.line(`using the folder ${rootDir} of the repository`);
+      await deps.gitOps.exportRelease(projectDir, sha, releaseDir, signal, rootDir);
+    } else {
+      await deps.gitOps.exportRelease(projectDir, sha, releaseDir, signal);
+    }
     patchDeployment(deps.db, deploymentId, { releasePath: releaseDir });
 
     logger.section('shared');
@@ -849,7 +866,7 @@ async function runPostActivate(
 
     logger.section('health');
     checkAborted(signal);
-    const healthy = await runHealthCheck(deps, project, signal);
+    const healthy = await runHealthCheck(deps, project, signal, logger);
     if (!healthy) {
       throw new HealthCheckFailedError();
     }
@@ -878,7 +895,7 @@ async function runPostActivate(
   }
 
   logger.section('prune');
-  pruneReleases(projectDir);
+  pruneReleases(projectDir, projectOptions(project).releasesToKeep);
 
   const finishedAt = Date.now();
   patchDeployment(deps.db, deploymentId, { status: result, finishedAt });
@@ -918,7 +935,7 @@ async function runDeployInner(
         new Error(`rollback deployment ${String(deploymentId)} has no releasePath`),
       );
     }
-    // The release a rollback targets may have since been pruned (prune only keeps the 5 newest,
+    // The release a rollback targets may have since been pruned (prune only keeps the newest few,
     // but a deployment row's releasePath is never updated when its release is deleted). Activating
     // a dangling symlink would leave the site broken while still reporting success (health checks
     // for php/static without a healthCheckPath pass unconditionally) — so this must be caught here,

@@ -54,6 +54,13 @@ sudo -u deployer bash -lc "export PATH=/opt/node/22/bin:\$PATH && cd /opt/shipwa
 # workers cannot append to. Idempotent; see setup/repair-app-acls.sh.
 /opt/shipway/setup/repair-app-acls.sh
 
+# The root helper is never replaced silently (deploy-local.sh has the same rule), but a newer Shipway
+# may call verbs an older copy doesn't have, so say when they differ.
+if ! cmp -s /opt/shipway/setup/shipway-sysops /usr/local/bin/shipway-sysops; then
+  echo "update.sh: the root helper has changed. Look at the difference, then install it with:" >&2
+  echo "    install -m 0755 -o root -g root /opt/shipway/setup/shipway-sysops /usr/local/bin/shipway-sysops" >&2
+fi
+
 systemctl restart shipway
 
 echo "update.sh: done."

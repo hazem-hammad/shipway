@@ -1,0 +1,120 @@
+/**
+ * Which addresses a project answers on. A project always has a built-in address
+ * (`<subdomain or slug>.<its base domain>`), and may have domains of its own (`project_domains`), one
+ * of which can be its main address.
+ */
+import { and, eq } from 'drizzle-orm';
+import type { ShipwayDb } from '../db/index.js';
+import { baseDomains, projectDomains, projects } from '../db/schema.js';
+import { getSetting } from '../db/settings.js';
+import { projectDomain } from '../lib/domain.js';
+import type { SecretBox } from '../lib/secretbox.js';
+import type { DnsClient } from './cloudflare.js';
+
+export type ProjectRow = typeof projects.$inferSelect;
+export type BaseDomainRow = typeof baseDomains.$inferSelect;
+export type ProjectDomainRow = typeof projectDomains.$inferSelect;
+
+/** Names of the main domain that Shipway's own pages are served at. */
+const OWN_LABELS = ['ship', 'mail'];
+
+export function mainBaseDomain(db: ShipwayDb): string | null {
+  return getSetting<string>(db, 'base_domain')?.trim() || null;
+}
+
+export function baseDomainRow(db: ShipwayDb, id: number): BaseDomainRow | null {
+  return db.select().from(baseDomains).where(eq(baseDomains.id, id)).get() ?? null;
+}
+
+/** The base domain a project's built-in address is under, or `null` before the main one is set. */
+export function projectBaseDomain(db: ShipwayDb, project: Pick<ProjectRow, 'baseDomainId'>): string | null {
+  return project.baseDomainId === null ? mainBaseDomain(db) : (baseDomainRow(db, project.baseDomainId)?.name ?? null);
+}
+
+export function builtInHost(db: ShipwayDb, project: Pick<ProjectRow, 'slug' | 'subdomain' | 'baseDomainId'>): string | null {
+  const base = projectBaseDomain(db, project);
+  return base === null ? null : projectDomain(project, base);
+}
+
+export function domainsOf(db: ShipwayDb, projectId: number): ProjectDomainRow[] {
+  return db.select().from(projectDomains).where(eq(projectDomains.projectId, projectId)).orderBy(projectDomains.id).all();
+}
+
+function mainDomainOf(db: ShipwayDb, projectId: number): ProjectDomainRow | undefined {
+  return db
+    .select()
+    .from(projectDomains)
+    .where(and(eq(projectDomains.projectId, projectId), eq(projectDomains.isMain, true), eq(projectDomains.status, 'active')))
+    .get();
+}
+
+/** The address a project is shown at: its main domain when it has one, else the built-in address. */
+export function mainHost(db: ShipwayDb, project: Pick<ProjectRow, 'id' | 'slug' | 'subdomain' | 'baseDomainId'>): string | null {
+  return mainDomainOf(db, project.id)?.host ?? builtInHost(db, project);
+}
+
+/** Who already answers on `host`, in words for an error message, or `null` when it is free. */
+export function hostTakenBy(db: ShipwayDb, host: string, exceptProjectId?: number): string | null {
+  const main = mainBaseDomain(db);
+  if (main !== null && OWN_LABELS.some((label) => host === `${label}.${main}`)) return "Shipway's own pages";
+
+  const other = db
+    .select()
+    .from(projects)
+    .all()
+    .find((project) => project.id !== exceptProjectId && builtInHost(db, project) === host);
+  if (other) return `the project ${other.name}`;
+
+  const custom = db.select().from(projectDomains).where(eq(projectDomains.host, host)).get();
+  if (!custom) return null;
+  const owner = db.select({ name: projects.name }).from(projects).where(eq(projects.id, custom.projectId)).get();
+  return custom.projectId === exceptProjectId ? 'this project' : `the project ${owner?.name ?? ''}`.trim();
+}
+
+/** The name of the wildcard certificate that covers `host`: `*.example.com` covers `example.com` and
+ * one label under it, no more. */
+export function coveringCert(db: ShipwayDb, host: string): string | null {
+  const main = mainBaseDomain(db);
+  const names = [
+    ...(main === null ? [] : [main]),
+    ...db.select({ name: baseDomains.name }).from(baseDomains).where(eq(baseDomains.status, 'active')).all().map((row) => row.name),
+  ];
+  return names.find((name) => host === name || (host.endsWith(`.${name}`) && !host.slice(0, -name.length - 1).includes('.'))) ?? null;
+}
+
+export interface DnsDeps {
+  db: ShipwayDb;
+  /** The client for the main domain's zone. */
+  dns: DnsClient | null;
+  /** A client for another zone. */
+  dnsForZone?: (token: string, zoneId: string) => DnsClient | null;
+  secretBox?: SecretBox;
+}
+
+/** The token a base domain's zone is edited with: its own, else the instance's. */
+export function baseDomainToken(deps: Pick<DnsDeps, 'db' | 'secretBox'>, row: BaseDomainRow): string | null {
+  if (row.tokenEncrypted) return deps.secretBox?.decrypt(row.tokenEncrypted) ?? null;
+  return getSetting<string>(deps.db, 'cloudflare_token')?.trim() || null;
+}
+
+/** The DNS client for the zone a project's built-in address is in, or `null` when there is none. */
+export function dnsForProject(deps: DnsDeps, project: Pick<ProjectRow, 'baseDomainId'>): DnsClient | null {
+  if (project.baseDomainId === null) return deps.dns;
+  const row = baseDomainRow(deps.db, project.baseDomainId);
+  return row ? dnsForBase(deps, row) : null;
+}
+
+export function dnsForBase(deps: DnsDeps, row: BaseDomainRow): DnsClient | null {
+  const token = baseDomainToken(deps, row);
+  return token ? (deps.dnsForZone?.(token, row.zoneId) ?? null) : null;
+}
+
+/**
+ * Deletes `host`'s A record only while it points at this server: one that somebody has since pointed
+ * elsewhere, or that was never ours, is not Shipway's to delete.
+ */
+export async function deleteOwnRecord(dns: DnsClient, host: string, serverIp: string | null): Promise<void> {
+  const ip = await dns.recordIp?.(host);
+  if (ip && serverIp && ip !== serverIp) return;
+  await dns.deleteARecord(host);
+}
