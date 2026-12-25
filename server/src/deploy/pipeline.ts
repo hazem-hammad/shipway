@@ -183,6 +183,7 @@ function replaceSymlink(linkPath: string, target: string): void {
 /** Symlinks each `sharedPaths` entry from `<projectDir>/shared/<entry>` into `releaseDir/<entry>`. */
 function linkSharedPaths(projectDir: string, project: ProjectRow, releaseDir: string): void {
   const sharedDir = path.join(projectDir, 'shared');
+  const liveDir = path.join(projectDir, 'current');
   for (const entry of project.sharedPaths) {
     const target = path.join(sharedDir, entry);
     fs.mkdirSync(target, { recursive: true }); // mkdir -p, no-op if it already exists
@@ -200,6 +201,14 @@ function linkSharedPaths(projectDir: string, project: ProjectRow, releaseDir: st
     const releasePath = path.join(releaseDir, entry);
     if (fs.existsSync(releasePath) && fs.lstatSync(releasePath).isDirectory()) {
       fs.cpSync(releasePath, target, { recursive: true, force: false, errorOnExist: false });
+    }
+
+    // A real directory here in the live release (rather than our symlink) means this path has only
+    // just been made shared: whatever the app has written there so far exists nowhere else, and
+    // would vanish with this deploy — the very loss sharing the path is meant to stop.
+    const livePath = path.join(liveDir, entry);
+    if (fs.lstatSync(livePath, { throwIfNoEntry: false })?.isDirectory()) {
+      fs.cpSync(livePath, target, { recursive: true, force: false, errorOnExist: false });
     }
 
     replaceSymlink(releasePath, target);
