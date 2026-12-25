@@ -197,7 +197,7 @@ function AddWorkerCard({
   return (
     <Card className="mb-5">
       <CardHeader icon={<Plus size={20} strokeWidth={ICON_STROKE} />} title="Add worker" description="Runs as N systemd instances behind this project's env." />
-      <form onSubmit={(event) => void handleSubmit(event)} className="mt-4 flex flex-col gap-5" noValidate>
+      <form onSubmit={(event) => void handleSubmit(event)} className="mt-4 flex flex-col gap-4" noValidate>
         <Field label="Start from" hint={selectedPreset.description}>
           <Select value={presetId} onChange={(event) => applyPreset(event.target.value)} className="w-full max-w-[420px]">
             {presets.map((preset) => (
@@ -243,7 +243,7 @@ function WorkerFields({ state, onChange, showName = false }: { state: WorkerForm
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start gap-4">
         {showName && (
           <Field label="Name" hint="Lowercase letters, digits and hyphens.">
@@ -264,7 +264,7 @@ function WorkerFields({ state, onChange, showName = false }: { state: WorkerForm
             <Power size={15} strokeWidth={ICON_STROKE} aria-hidden />
             Start automatically after a reboot
           </span>
-          <span className="mt-0.5 block text-[13px] text-soft">Turn this off to keep the worker running now but not bring it back when the server restarts.</span>
+          <span className="mt-0.5 block text-sm text-soft">Turn this off to keep the worker running now but not bring it back when the server restarts.</span>
         </span>
         <Toggle checked={state.autoStart} onChange={(next) => set('autoStart', next)} aria-label="Start automatically after a reboot" />
       </div>
@@ -315,7 +315,7 @@ function WorkerFields({ state, onChange, showName = false }: { state: WorkerForm
                 />
               </Field>
             </div>
-            <p className="text-[13px] text-soft">
+            <p className="text-sm text-soft">
               A queue worker is usually mid-job when a deploy restarts it. The grace period is how long it gets to finish that job before it&rsquo;s killed.
             </p>
           </div>
@@ -576,7 +576,7 @@ function EditWorkerForm({
   }
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="mt-4 flex flex-col gap-5 rounded-xl bg-surface-2 p-4" noValidate>
+    <form onSubmit={(event) => void handleSubmit(event)} className="mt-4 flex flex-col gap-4 rounded-xl bg-surface-2 p-4" noValidate>
       <WorkerFields state={state} onChange={setState} />
       {error && (
         <p role="alert" className="text-sm text-danger">
@@ -599,7 +599,7 @@ function EditWorkerForm({
 function WorkerLogPanel({ content }: { content: string }) {
   const lines = content === '' ? [] : content.replace(/\n$/, '').split('\n');
   return (
-    <div role="log" aria-label="Worker log" className="max-h-72 overflow-y-auto rounded-xl bg-term px-4 py-3 font-mono text-[13px] leading-[1.6] text-term-text">
+    <div role="log" aria-label="Worker log" className="max-h-72 overflow-y-auto rounded-xl bg-term px-4 py-3 font-mono text-sm leading-[1.6] text-term-text">
       {lines.length === 0 ? (
         <p className="text-term-text/45">No log output yet.</p>
       ) : (

@@ -101,7 +101,7 @@ function Stepper({ steps, currentIndex }: { steps: string[]; currentIndex: numbe
                 aria-hidden
                 className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-semibold transition-colors duration-150 ease-out ${
                   done
-                    ? 'bg-ok text-white'
+                    ? 'bg-ok text-surface'
                     : active
                       ? 'bg-primary text-primary-fg'
                       : 'border border-line bg-surface text-soft'

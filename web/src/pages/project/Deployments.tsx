@@ -1,8 +1,6 @@
 /**
- * Deployments tab (route "/", nested under ProjectLayout): the deploy history, rows built the same
- * way as the global Deployments page (DESIGN.md's Tables & lists) — one Card of hairline-separated
- * rows. The Deploy button itself lives in ProjectLayout's header card now, not here. Rollback uses
- * an inline `--surface-2` confirm-row expansion, never a modal (DESIGN.md bans modals).
+ * A project's deploy history (`/projects/:id/deployments`). The Deploy button is in ProjectLayout's
+ * header. Rolling back asks first in the row itself, never in a modal.
  */
 import { useState } from 'react';
 import { Link } from 'wouter';
@@ -14,45 +12,12 @@ import {
   isPendingDeploymentStatus,
   rollbackProject,
   type Deployment,
-  type DeploymentStatus,
 } from '../../api';
 import { useDeployments } from '../../hooks';
 import { DurationText } from '../../components/Duration';
-import { BranchLabel, Button, Card, Chip, EmptyState, ICON_STROKE, Skeleton, StatusDot, type StatusDotStatus } from '../../components/ui';
+import { DeployStatus, TRIGGER_LABEL } from '../../components/status';
+import { BranchLabel, Button, Chip, EmptyState, ICON_STROKE, Skeleton, TableCard } from '../../components/ui';
 import { formatRelativeTime, shortSha } from '../../lib/format';
-
-const DOT_STATUS_BY_DEPLOY: Record<DeploymentStatus, StatusDotStatus> = {
-  queued: 'warn',
-  running: 'warn',
-  success: 'ok',
-  failed: 'danger',
-  rolled_back: 'ok',
-  canceled: 'idle',
-};
-
-const DEPLOY_STATUS_LABEL: Record<DeploymentStatus, string> = {
-  queued: 'queued',
-  running: 'running',
-  success: 'success',
-  failed: 'failed',
-  rolled_back: 'rolled back',
-  canceled: 'canceled',
-};
-
-const DEPLOY_STATUS_TEXT_CLASS: Record<DeploymentStatus, string> = {
-  queued: 'text-warn',
-  running: 'text-warn',
-  success: 'text-ok',
-  failed: 'text-danger',
-  rolled_back: 'text-ok',
-  canceled: 'text-soft',
-};
-
-const TRIGGER_LABEL: Record<Deployment['trigger'], string> = {
-  push: 'push',
-  manual: 'manual',
-  rollback: 'rollback',
-};
 
 export default function DeploymentsTab({ projectId }: { projectId: number }) {
   const deploymentsQuery = useDeployments(projectId);
@@ -61,17 +26,17 @@ export default function DeploymentsTab({ projectId }: { projectId: number }) {
   return (
     <div>
       {deploymentsQuery.isPending ? (
-        <Card>
+        <TableCard>
           <DeploymentsSkeletonRows />
-        </Card>
+        </TableCard>
       ) : deploymentsQuery.isError ? (
         <p role="alert" className="text-sm text-danger">
           Could not load deployments.
         </p>
       ) : deploymentsQuery.data.length === 0 ? (
-        <EmptyState message="No deployments yet. Hit Deploy above to see it stream here." />
+        <EmptyState title="No deployments yet" message="Press Deploy above and its log streams here." />
       ) : (
-        <Card>
+        <TableCard>
           <div className="flex flex-col divide-y divide-line">
             {deploymentsQuery.data.map((deployment) => (
               <DeploymentRow
@@ -84,7 +49,7 @@ export default function DeploymentsTab({ projectId }: { projectId: number }) {
               />
             ))}
           </div>
-        </Card>
+        </TableCard>
       )}
     </div>
   );
@@ -117,7 +82,8 @@ function DeploymentRow({
   // (nothing resets it on success) — without this it would show a stuck "canceling…" hint forever.
   const canceling = pending && (cancelClicked || deployment.cancelRequested);
   const canRollback = deployment.status === 'success' && deployment.releasePath !== null;
-  const dotStatus = DOT_STATUS_BY_DEPLOY[deployment.status];
+
+  const started = deployment.startedAt !== null ? formatRelativeTime(deployment.startedAt) : 'Not started';
 
   async function handleCancel() {
     setRowError(null);
@@ -151,18 +117,14 @@ function DeploymentRow({
 
   return (
     <div className="flex flex-col">
-      <div className="flex flex-wrap items-center gap-4 px-2 py-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 transition-colors duration-150 ease-out hover:bg-surface-2 sm:px-4">
         <div className="flex w-28 shrink-0 flex-col justify-center gap-0.5">
-          <div className="flex items-center gap-2">
-            <StatusDot status={dotStatus} />
-            <span className={`text-sm font-medium ${DEPLOY_STATUS_TEXT_CLASS[deployment.status]}`}>
-              {DEPLOY_STATUS_LABEL[deployment.status]}
-            </span>
-          </div>
-          {canceling && <span className="pl-4 text-xs text-soft">canceling…</span>}
+          <DeployStatus status={deployment.status} />
+          {canceling && <span className="pl-3.5 text-xs text-soft">Canceling…</span>}
         </div>
 
-        <Chip>{TRIGGER_LABEL[deployment.trigger]}</Chip>
+        <span className="w-14 shrink-0 text-sm text-soft">{TRIGGER_LABEL[deployment.trigger]}</span>
+        <span className="text-sm text-soft md:hidden">{started}</span>
 
         {/* Hidden on narrow screens for the same reason as Duration/Started below it: the commit
             message is what this row is really about, and it needs the width. */}
@@ -170,10 +132,10 @@ function DeploymentRow({
           <BranchLabel branch={deployment.branch} />
         </div>
 
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-0 basis-full items-center gap-2 sm:flex-1 sm:basis-0">
           {deployment.commitSha && <Chip>{shortSha(deployment.commitSha)}</Chip>}
           <span className="min-w-0 flex-1 truncate text-sm text-soft" title={deployment.commitMessage ?? undefined}>
-            {deployment.commitMessage ?? 'no commit message'}
+            {deployment.commitMessage ?? 'No commit message'}
           </span>
         </div>
 
@@ -182,13 +144,13 @@ function DeploymentRow({
         </div>
 
         <div className="hidden w-28 shrink-0 text-right text-xs text-soft md:block">
-          {deployment.startedAt !== null ? formatRelativeTime(deployment.startedAt) : 'queued'}
+          {started}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 basis-full items-center gap-1.5 sm:ml-auto sm:w-44 sm:basis-auto sm:justify-start">
           <Link
             href={`/deployments/${String(deployment.id)}`}
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-ink transition-colors duration-150 ease-out hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            className="inline-flex items-center gap-1 rounded-lg py-1.5 pr-2 text-sm font-medium text-link transition-colors duration-150 ease-out hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
             View log
             <ArrowRight size={14} strokeWidth={ICON_STROKE} aria-hidden />
@@ -199,7 +161,7 @@ function DeploymentRow({
             </Button>
           )}
           {canRollback && (
-            <Button variant="secondary" size="sm" onClick={onToggleRollback} disabled={busy}>
+            <Button variant="outline" size="sm" onClick={onToggleRollback} disabled={busy}>
               Roll back
             </Button>
           )}
@@ -207,7 +169,7 @@ function DeploymentRow({
       </div>
 
       {confirmingRollback && (
-        <div className="mx-2 mb-3 flex flex-col gap-2 rounded-xl bg-surface-2 px-4 py-3">
+        <div className="mx-3 mb-3 flex flex-col sm:mx-4 gap-2 rounded-xl bg-surface-2 px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-ink">
               Roll back to release <Chip>{releaseBasename(deployment.releasePath)}</Chip>? This restarts the app on that release.
@@ -221,12 +183,12 @@ function DeploymentRow({
               </Button>
             </div>
           </div>
-          {rowError && (
-            <p role="alert" className="text-xs text-danger">
-              {rowError}
-            </p>
-          )}
         </div>
+      )}
+      {rowError && (
+        <p role="alert" className="mx-3 mb-3 text-sm text-danger sm:mx-4">
+          {rowError}
+        </p>
       )}
     </div>
   );
@@ -242,12 +204,12 @@ function DeploymentsSkeletonRows() {
   return (
     <div className="flex flex-col divide-y divide-line">
       {[0, 1, 2, 3].map((row) => (
-        <div key={row} className="flex h-14 items-center gap-4 px-2">
+        <div key={row} className="flex h-12 items-center gap-4 px-4">
           <div className="flex w-28 shrink-0 items-center gap-2">
-            <Skeleton className="h-2 w-2 rounded-full" />
+            <Skeleton className="h-2 w-2" />
             <Skeleton className="h-4 w-14" />
           </div>
-          <Skeleton className="h-6 w-16 rounded-full" />
+          <Skeleton className="h-5 w-14" />
           <Skeleton className="h-4 flex-1" />
           <Skeleton className="hidden h-4 w-12 sm:block" />
         </div>

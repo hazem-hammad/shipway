@@ -469,7 +469,7 @@ function dnsResultTone(outcome: DnsOutcome): 'danger' | 'ok' | 'neutral' {
 }
 
 const DNS_RESULT_TONE_CLASSES: Record<'danger' | 'ok' | 'neutral', string> = {
-  danger: 'bg-danger/10 text-danger',
+  danger: 'bg-danger-tint text-danger',
   ok: 'bg-ok-tint text-ok-tint-fg',
   neutral: 'bg-surface-2 text-soft',
 };
@@ -985,7 +985,7 @@ export default function ProjectNewPage() {
         await putProjectSmtp(project.id, { mode: smtpMode, ...(smtpMode === 'custom' || smtpMode === 'ses' ? { config: mailConfigBody(smtpMode, mailConfig) } : {}) });
         completeStep('mail');
       } catch (err) {
-        smtpFailure = databaseErrorMessage(err, 'Could not save the email service. Set it on the project\u2019s Email tab.');
+        smtpFailure = databaseErrorMessage(err, 'Could not save the email service. Set it in the project\u2019s Settings, under Mail.');
         completeStep('mail', 'failed');
       }
 
@@ -1302,30 +1302,19 @@ function SourceStep({
 }) {
   return (
     <div>
-      <div role="tablist" className="mb-5 flex items-center gap-1.5">
-        <SourcePill active={tab === 'github'} icon={<GitBranch size={16} strokeWidth={ICON_STROKE} />} label="GitHub" onClick={() => onTabChange('github')} />
-        <SourcePill active={tab === 'url'} icon={<Link2 size={16} strokeWidth={ICON_STROKE} />} label="Git URL" onClick={() => onTabChange('url')} />
-      </div>
+      <Tabs
+        className="mb-4"
+        label="Where the code is"
+        tabs={[
+          { id: 'github', label: 'GitHub' },
+          { id: 'url', label: 'Git URL' },
+        ]}
+        value={tab}
+        onChange={(id) => onTabChange(id as 'github' | 'url')}
+      />
 
       {tab === 'github' ? <GithubSourceTab onSelect={onSelect} /> : <GitUrlSourceTab onSelect={onSelect} />}
     </div>
-  );
-}
-
-function SourcePill({ active, icon, label, onClick }: { active: boolean; icon: React.ReactNode; label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
-      className={`inline-flex h-9 items-center gap-2 rounded-full px-4 text-base font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-        active ? 'bg-surface-3 text-ink' : 'text-soft hover:bg-surface-2 hover:text-ink'
-      }`}
-    >
-      {icon}
-      {label}
-    </button>
   );
 }
 
@@ -1387,7 +1376,7 @@ function GithubSourceTab({ onSelect }: { onSelect: (source: Source) => void }) {
           </Card>
 
           <div className="rounded-2xl border border-line bg-surface-2 p-5">
-            <IconChip tone="orange" size={36}>
+            <IconChip>
               <Zap size={18} strokeWidth={ICON_STROKE} />
             </IconChip>
             <p className="mt-3 text-sm text-ink">
@@ -1492,7 +1481,7 @@ function RepoRow({ repo, onSelect }: { repo: GithubRepo; onSelect: () => void })
       onClick={onSelect}
       className="group flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left transition-colors duration-150 ease-out hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
     >
-      <IconChip size={36} tone={repo.private ? 'purple' : 'neutral'}>
+      <IconChip size={32}>
         {repo.private ? <Lock size={16} strokeWidth={ICON_STROKE} /> : <Globe size={16} strokeWidth={ICON_STROKE} />}
       </IconChip>
       <span className="min-w-0 flex-1 truncate font-semibold text-ink">{repo.fullName}</span>
@@ -1553,7 +1542,7 @@ function SourceChip({ source, onChange }: { source: Source | null; onChange: () 
   if (!source) return null;
   return (
     <div className="flex items-center gap-3 rounded-xl border border-line bg-surface-2 px-4 py-3">
-      <IconChip size={36}>{source.kind === 'github' ? <GitBranch size={18} strokeWidth={ICON_STROKE} /> : <Link2 size={18} strokeWidth={ICON_STROKE} />}</IconChip>
+      <IconChip size={32}>{source.kind === 'github' ? <GitBranch size={18} strokeWidth={ICON_STROKE} /> : <Link2 size={18} strokeWidth={ICON_STROKE} />}</IconChip>
       <span className="min-w-0 flex-1 truncate font-mono text-sm text-ink">{sourceLabel(source)}</span>
       <button type="button" onClick={onChange} className="shrink-0 text-sm font-medium text-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
         Change
@@ -1583,7 +1572,7 @@ function FrameworkTiles({ type, onChange }: { type: ProjectType; onChange: (type
               <Icon size={28} />
             </span>
             <span className="text-base font-semibold text-ink">{option.label}</span>
-            <span className="text-[13px] text-soft">{option.blurb}</span>
+            <span className="text-sm text-soft">{option.blurb}</span>
           </button>
         );
       })}
@@ -1733,7 +1722,7 @@ function EnvVarsCard({
             <Button type="button" variant="outline" size="sm" onClick={onReset} disabled={!draft.dirty}>
               Reset to Laravel defaults
             </Button>
-            <span className="text-[13px] text-soft">{servicesNote(redisConfigured, mailpitConfigured)}</span>
+            <span className="text-sm text-soft">{servicesNote(redisConfigured, mailpitConfigured)}</span>
           </div>
         )}
       </div>
@@ -1980,7 +1969,7 @@ function MailCard({
         </Field>
 
         {mode === 'mailpit' && !mailpitAvailable && (
-          <p className="text-[13px] text-warn">There is no Mailpit on this server, so this project would have nowhere to deliver. Pick another service.</p>
+          <p className="text-sm text-warn">There is no Mailpit on this server, so this project would have nowhere to deliver. Pick another service.</p>
         )}
 
         {mode === 'custom' && (
@@ -2030,7 +2019,7 @@ function MailCard({
         )}
 
         {issue !== null ? (
-          <p role="alert" className="text-[13px] text-danger">
+          <p role="alert" className="text-sm text-danger">
             {issue}
           </p>
         ) : (
@@ -2049,12 +2038,12 @@ function MailCard({
  */
 function ManagedMailPreview({ mode, label, vars }: { mode: ProjectSmtpMode; label: string; vars: Record<string, string> | null }) {
   if (vars === null) {
-    return <p className="text-[13px] text-soft">Fill in the fields above to see what {label} will add to the env.</p>;
+    return <p className="text-sm text-soft">Fill in the fields above to see what {label} will add to the env.</p>;
   }
   const entries = Object.entries(vars);
   if (entries.length === 0) {
     return (
-      <p className="text-[13px] text-soft">
+      <p className="text-sm text-soft">
         {mode === 'none' ? 'Nothing is added to the env; MAIL_MAILER=log is written below so mail goes to the log.' : `${label} adds nothing to the env.`}
       </p>
     );
@@ -2062,10 +2051,10 @@ function ManagedMailPreview({ mode, label, vars }: { mode: ProjectSmtpMode; labe
 
   return (
     <div className="rounded-xl border border-line bg-surface-2 px-4 py-3">
-      <p className="text-[13px] font-medium text-ink">
+      <p className="text-sm font-medium text-ink">
         Added automatically because you picked {label}
       </p>
-      <p className="mt-0.5 text-[13px] text-soft">
+      <p className="mt-0.5 text-sm text-soft">
         Shipway owns these — they are rewritten from this choice on every deploy, so they are not in the editable env below.
       </p>
       <dl className="mt-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 font-mono text-xs">
@@ -2168,7 +2157,7 @@ function DatabaseCard({
         </Field>
 
         {missingEngines.length > 0 && (
-          <p className="text-[13px] text-soft">
+          <p className="text-sm text-soft">
             {missingEngines.map((engine) => engine.label).join(' and ')} has no admin credentials on this server, so it isn&rsquo;t
             listed as a connection. External servers can be registered on the{' '}
             <Link href="/databases" className="font-medium text-link hover:underline">
@@ -2243,7 +2232,7 @@ function DatabaseCard({
         )}
 
         {hiddenDatabaseCount > 0 && (
-          <p className="text-[13px] text-warn">
+          <p className="text-sm text-warn">
             {hiddenDatabaseCount} {hiddenDatabaseCount === 1 ? 'database is' : 'databases are'} not listed: their name is a system
             database on MySQL or PostgreSQL, so their credentials must not go into a project.{' '}
             <Link href="/databases" className="font-medium text-link hover:underline">
@@ -2315,9 +2304,9 @@ function SqlFileField({
         )}
       </div>
       {issue !== null ? (
-        <span className="text-[13px] text-danger">{issue}</span>
+        <span className="text-sm text-danger">{issue}</span>
       ) : (
-        <span className="text-[13px] text-soft">
+        <span className="text-sm text-soft">
           Replayed into the new database with the {engineLabel} client as soon as it exists, before the first deploy. Up to{' '}
           {formatFileSize(MAX_SQL_IMPORT_BYTES)}.
         </span>
@@ -2361,7 +2350,7 @@ function DbModeOption({
       />
       <span className="min-w-0">
         <span className="block text-sm font-semibold text-ink">{label}</span>
-        <span className="mt-0.5 block text-[13px] text-soft">{description}</span>
+        <span className="mt-0.5 block text-sm text-soft">{description}</span>
       </span>
     </label>
   );
@@ -2571,7 +2560,7 @@ function ConfigureRail({
         </p>
       )}
       {provisionError && (
-        <div className="rounded-xl border border-danger/30 bg-danger/5 px-4 py-3">
+        <div className="rounded-xl border border-danger/40 bg-danger-tint px-4 py-3">
           <p className="text-sm font-medium text-danger">Provisioning failed at {provisionError.step}</p>
           <p className="mt-1 text-sm text-soft">{provisionError.detail}</p>
         </div>
@@ -2581,7 +2570,7 @@ function ConfigureRail({
           migrations. Deploying is still the user's call — nothing here is stuck. */}
       {created && setupError ? (
         <div className="flex flex-col gap-3">
-          <div className="rounded-xl border border-danger/30 bg-danger/5 px-4 py-3">
+          <div className="rounded-xl border border-danger/40 bg-danger-tint px-4 py-3">
             <p className="text-sm font-medium text-danger">{SETUP_FAILURE_TITLE[setupError.stage]}</p>
             <p className="mt-1 text-sm whitespace-pre-wrap text-soft">{setupError.message}</p>
             <SetupFailureAdvice stage={setupError.stage} projectId={created.id} />
@@ -2616,9 +2605,9 @@ function SetupFailureAdvice({ stage, projectId }: { stage: SetupFailure['stage']
   if (stage === 'smtp') {
     return (
       <p className="mt-2 text-sm text-soft">
-        The project is fine and will deploy; mail just falls back to the default until you set it on its{' '}
+        The project is fine and will deploy; mail just falls back to the default until you set it in its{' '}
         <Link href={`/projects/${String(projectId)}/smtp`} className="font-medium text-link hover:underline">
-          Email tab
+          mail settings
         </Link>
         .
       </p>

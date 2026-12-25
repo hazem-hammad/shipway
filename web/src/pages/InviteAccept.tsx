@@ -16,6 +16,7 @@ import { Link, useLocation, useParams } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, acceptInvite } from '../api';
 import { useInvitePreview } from '../hooks';
+import AuthShell from '../components/AuthShell';
 import { Button, Field, Input, Skeleton } from '../components/ui';
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -27,31 +28,19 @@ export default function InviteAccept() {
   const previewQuery = useInvitePreview(token);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-page px-4">
-      <div className="w-full max-w-[400px]">
-        <div className="mb-8 flex flex-col items-center gap-3">
-          <span className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="" className="h-7 w-7" aria-hidden />
-            <span className="text-2xl font-semibold text-ink">Shipway</span>
-          </span>
-          <p className="text-lg text-soft">Join Shipway</p>
+    <AuthShell title="Join Shipway">
+      {previewQuery.isPending ? (
+        <div className="flex flex-col gap-4">
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
         </div>
-
-        <div className="rounded-2xl border border-line bg-surface p-8">
-          {previewQuery.isPending ? (
-            <div className="flex flex-col gap-4">
-              <Skeleton className="h-11 w-full" />
-              <Skeleton className="h-11 w-full" />
-              <Skeleton className="h-11 w-full" />
-            </div>
-          ) : previewQuery.isError || !previewQuery.data || !previewQuery.data.valid ? (
-            <InvalidInvite />
-          ) : (
-            <AcceptForm token={token} email={previewQuery.data.email} />
-          )}
-        </div>
-      </div>
-    </div>
+      ) : previewQuery.isError || !previewQuery.data || !previewQuery.data.valid ? (
+        <InvalidInvite />
+      ) : (
+        <AcceptForm token={token} email={previewQuery.data.email} />
+      )}
+    </AuthShell>
   );
 }
 
@@ -90,7 +79,7 @@ function AcceptForm({ token, email }: { token: string; email: string }) {
   }
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-5" noValidate>
+    <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-4" noValidate>
       <Field label="Email">
         <Input type="email" value={email} disabled />
       </Field>

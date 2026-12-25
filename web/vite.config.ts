@@ -8,7 +8,8 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8090',
+        // Another port when 8090 is taken: `SHIPWAY_API=http://127.0.0.1:4511 npm run dev`.
+        target: process.env.SHIPWAY_API ?? 'http://127.0.0.1:8090',
         ws: true,
       },
     },

@@ -14,50 +14,17 @@ import {
   fetchDeploymentLog,
   isPendingDeploymentStatus,
   type Deployment,
-  type DeploymentStatus,
 } from '../../api';
 import { useDeployment } from '../../hooks';
 import { DurationText } from '../../components/Duration';
 import { LogTerminal } from '../../components/LogTerminal';
-import { Badge, Button, Card, Chip, ICON_STROKE, Skeleton, StatusDot, type StatusDotStatus } from '../../components/ui';
+import { DeployStatus, TRIGGER_LABEL } from '../../components/status';
+import { BranchLabel, Button, Card, Chip, ICON_STROKE, Skeleton } from '../../components/ui';
 import { shortSha } from '../../lib/format';
 
 export interface DeploymentLogProps {
   deploymentId: number;
 }
-
-const DOT_STATUS_BY_DEPLOY: Record<DeploymentStatus, StatusDotStatus> = {
-  queued: 'warn',
-  running: 'warn',
-  success: 'ok',
-  failed: 'danger',
-  rolled_back: 'ok',
-  canceled: 'idle',
-};
-
-const DEPLOY_STATUS_LABEL: Record<DeploymentStatus, string> = {
-  queued: 'queued',
-  running: 'running',
-  success: 'success',
-  failed: 'failed',
-  rolled_back: 'rolled back',
-  canceled: 'canceled',
-};
-
-const DEPLOY_STATUS_TEXT_CLASS: Record<DeploymentStatus, string> = {
-  queued: 'text-warn',
-  running: 'text-warn',
-  success: 'text-ok',
-  failed: 'text-danger',
-  rolled_back: 'text-ok',
-  canceled: 'text-soft',
-};
-
-const TRIGGER_LABEL: Record<Deployment['trigger'], string> = {
-  push: 'push',
-  manual: 'manual',
-  rollback: 'rollback',
-};
 
 /**
  * Appends one WebSocket chunk to the accumulated log text. The initial backlog chunk (the log
@@ -135,11 +102,11 @@ export default function DeploymentLogPage({ deploymentId }: DeploymentLogProps) 
   return (
     <div className="flex flex-col gap-4">
       <Link
-        href="/"
+        href="/deployments"
         className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-soft transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         <ArrowLeft size={16} strokeWidth={ICON_STROKE} aria-hidden />
-        Deployments
+        All deployments
       </Link>
 
       {deploymentQuery.isPending ? (
@@ -175,18 +142,20 @@ function DeploymentHeader({
   // "Cancel button when running" (ruling) — read loosely as "still in flight", so a queued
   // deployment (not yet running) can also be canceled, matching the Deployments tab's own rule.
   const inFlight = isPendingDeploymentStatus(deployment.status);
-  const dotStatus = DOT_STATUS_BY_DEPLOY[deployment.status];
 
   return (
     <Card className="flex flex-wrap items-center justify-between gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <StatusDot status={dotStatus} />
-        <span className={`text-base font-semibold ${DEPLOY_STATUS_TEXT_CLASS[deployment.status]}`}>
-          {DEPLOY_STATUS_LABEL[deployment.status]}
-        </span>
-        {canceling && <span className="text-sm text-soft">canceling…</span>}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+        <DeployStatus status={deployment.status} />
+        {canceling && <span className="text-sm text-soft">Canceling…</span>}
+        <span className="text-sm text-soft">{TRIGGER_LABEL[deployment.trigger]}</span>
+        <BranchLabel branch={deployment.branch} />
         {deployment.commitSha && <Chip>{shortSha(deployment.commitSha)}</Chip>}
-        <Badge>{TRIGGER_LABEL[deployment.trigger]}</Badge>
+        {deployment.commitMessage && (
+          <span className="max-w-md min-w-0 truncate text-sm text-soft" title={deployment.commitMessage}>
+            {deployment.commitMessage}
+          </span>
+        )}
         <DurationText deployment={deployment} />
       </div>
       {inFlight && (

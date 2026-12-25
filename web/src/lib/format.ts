@@ -62,6 +62,13 @@ export function formatTimeOfDay(epochMs: number): string {
   return timeOfDayFormat.format(epochMs);
 }
 
+const sinceFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** `14:32` today, `24 Dec, 14:32` before that: for "since …". */
+export function formatSince(epochMs: number): string {
+  return dayKey(epochMs) === dayKey(Date.now()) ? timeOfDayFormat.format(epochMs) : sinceFormat.format(epochMs);
+}
+
 /** The full local timestamp to the second, for a `title` attribute — the exact value behind a
  * rounded one, available on hover without spending a column on it. */
 export function formatTimestamp(epochMs: number): string {

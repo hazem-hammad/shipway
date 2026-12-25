@@ -29,7 +29,7 @@ export default function InstanceSection() {
   const statsQuery = useServerStats();
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <Card>
         <CardHeader icon={<Cpu size={20} strokeWidth={ICON_STROKE} />} title="Resources" description="Live host usage, refreshed every 10 seconds." />
         <div className="mt-5">

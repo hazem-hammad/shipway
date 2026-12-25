@@ -36,7 +36,7 @@ import {
   type User,
 } from '../../api';
 import { useIsOwner, useMe, useProjects, useUsers } from '../../hooks';
-import { Avatar, Button, Card, CardHeader, Checkbox, Field, ICON_STROKE, Input, ReadOnlyNotice, Select, Skeleton } from '../../components/ui';
+import { Avatar, Badge, Button, Card, CardHeader, Checkbox, Field, ICON_STROKE, Input, ReadOnlyNotice, Select, Skeleton } from '../../components/ui';
 import { formatRelativeTime } from '../../lib/format';
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -52,7 +52,7 @@ export default function TeamSection() {
   const active = (usersQuery.data ?? []).filter((user) => user.status === 'active');
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       {canManage ? (
         <InviteCard />
       ) : (
@@ -145,13 +145,13 @@ function InviteCard() {
         {result ? (
           <div className="max-w-[560px]">
             <p className="text-sm text-ink">{result.emailed ? `Invite emailed to ${result.email}.` : `Invite sent to ${result.email}.`}</p>
-            <p className="mt-1 text-[13px] text-soft">
+            <p className="mt-1 text-sm text-soft">
               Access: {describeAccess(result.projectAccess, result.projectIds, projectsQuery.data)}
             </p>
             <div className="mt-2">
               <CopyLinkRow inviteUrl={result.inviteUrl} />
             </div>
-            <p className="mt-2 text-[13px] text-soft">Share this link. It expires in 7 days.</p>
+            <p className="mt-2 text-sm text-soft">Share this link. It expires in 7 days.</p>
             <div className="mt-2">
               <InviteEmailHint result={result} />
             </div>
@@ -187,7 +187,7 @@ function InviteCard() {
             </div>
 
             {role === 'admin' ? (
-              <p className="text-[13px] text-soft">Admins can reach every project, including ones created later.</p>
+              <p className="text-sm text-soft">Admins can reach every project, including ones created later.</p>
             ) : (
               <ProjectAccessPicker
                 idPrefix="invite"
@@ -309,13 +309,13 @@ function ProjectAccessPicker({
             <Skeleton className="h-4 w-32" />
           </div>
         ) : all.length === 0 ? (
-          <p className="rounded-xl bg-surface-2 px-4 py-3 text-[13px] text-soft">
+          <p className="rounded-xl bg-surface-2 px-4 py-3 text-sm text-soft">
             There are no projects yet. You can grant access once one exists.
           </p>
         ) : (
           <div className="rounded-xl border border-line">
             <div className="flex items-center justify-between border-b border-line px-3 py-2">
-              <span className="text-[13px] text-soft">
+              <span className="text-sm text-soft">
                 {String(projectIds.length)} of {String(all.length)} selected
               </span>
               <div className="flex items-center gap-3">
@@ -355,7 +355,7 @@ function PickerAction({ label, disabled, onClick }: { label: string; disabled?: 
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="text-[13px] font-medium text-soft transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:text-soft"
+      className="text-sm font-medium text-soft transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:text-soft"
     >
       {label}
     </button>
@@ -396,7 +396,7 @@ function RoleCard({
       </span>
       <span className="min-w-0">
         <span className="block text-sm font-semibold text-ink">{label}</span>
-        <span className="block text-[13px] text-soft">{description}</span>
+        <span className="block text-sm text-soft">{description}</span>
       </span>
     </label>
   );
@@ -453,7 +453,7 @@ function InviteEmailHint({ result }: { result: InviteResult }) {
   }
 
   return (
-    <p className="text-[13px] text-soft">
+    <p className="text-sm text-soft">
       Set up mail to send invites automatically. See{' '}
       <a href="/settings/mail" className="font-medium text-ink underline underline-offset-2">
         Settings &gt; Mail
@@ -508,7 +508,7 @@ function MemberAccessLine({ user, canManage }: { user: User; canManage: boolean 
   return (
     <div className="mb-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[13px] text-soft">
+        <span className="inline-flex items-center gap-1.5 text-sm text-soft">
           <FolderGit2 size={14} strokeWidth={ICON_STROKE} aria-hidden />
           {describeAccess(user.projectAccess, user.projectIds, projectsQuery.data)}
         </span>
@@ -586,13 +586,13 @@ function PendingInviteRow({ user, canManage }: { user: User; canManage: boolean 
 
   return (
     <div className="flex flex-col py-1">
-      <div className="flex h-14 items-center gap-3">
+      <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 py-2">
         <Avatar name={user.email} size={36} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-44">
           <div className="truncate text-sm font-medium text-ink">{user.email}</div>
           <div className="text-xs text-soft">Expires {user.inviteExpiresAt !== null ? formatRelativeTime(user.inviteExpiresAt) : 'soon'}</div>
         </div>
-        <span className="shrink-0 text-xs font-semibold tracking-wide text-soft uppercase">{user.role}</span>
+        <Badge className="shrink-0 capitalize">{user.role}</Badge>
         {canManage && (
           <div className="flex shrink-0 items-center gap-2">
             <Button variant="outline" size="sm" loading={regenerating} onClick={() => void handleRegenerate()}>
@@ -602,7 +602,7 @@ function PendingInviteRow({ user, canManage }: { user: User; canManage: boolean 
             <button
               type="button"
               onClick={() => setConfirmingRemove((open) => !open)}
-              className="rounded px-1 text-sm font-medium text-danger transition-colors duration-150 ease-out hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              className="rounded px-1 text-sm font-medium text-danger transition-colors duration-150 ease-out hover:bg-danger-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               Remove
             </button>
@@ -616,7 +616,7 @@ function PendingInviteRow({ user, canManage }: { user: User; canManage: boolean 
         <div className="mb-3 max-w-[560px] rounded-xl bg-surface-2 p-3">
           {regenerated.emailed && <p className="mb-2 text-sm text-ink">Invite emailed to {regenerated.email}.</p>}
           <CopyLinkRow inviteUrl={regenerated.inviteUrl} />
-          <p className="mt-2 text-[13px] text-soft">Share this link. It expires in 7 days.</p>
+          <p className="mt-2 text-sm text-soft">Share this link. It expires in 7 days.</p>
           <div className="mt-2">
             <InviteEmailHint result={regenerated} />
           </div>
@@ -630,7 +630,7 @@ function PendingInviteRow({ user, canManage }: { user: User; canManage: boolean 
       )}
 
       {confirmingRemove && (
-        <div className="mb-3 flex items-center justify-between gap-3 rounded-xl bg-surface-2 px-4 py-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-2 px-4 py-3">
           <p className="text-sm text-ink">
             Remove the invite for <span className="font-mono">{user.email}</span>?
           </p>
@@ -684,9 +684,9 @@ function ActiveMemberRow({ user, isSelf, canManage }: { user: User; isSelf: bool
 
   return (
     <div className="flex flex-col py-1">
-      <div className="flex h-14 items-center gap-3">
+      <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 py-2">
         <Avatar name={user.name} size={36} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-44">
           <div className="truncate text-sm font-medium text-ink">
             {user.name}
             {isSelf && <span className="ml-1.5 text-soft">(you)</span>}
@@ -711,13 +711,13 @@ function ActiveMemberRow({ user, isSelf, canManage }: { user: User; isSelf: bool
               onClick={() => setConfirmingRemove((open) => !open)}
               disabled={isSelf}
               title={isSelf ? 'You cannot remove your own account' : undefined}
-              className="rounded px-1 text-sm font-medium text-danger transition-colors duration-150 ease-out hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:text-soft disabled:hover:bg-transparent"
+              className="rounded px-1 text-sm font-medium text-danger transition-colors duration-150 ease-out hover:bg-danger-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:text-soft disabled:hover:bg-transparent"
             >
               Remove
             </button>
           </div>
         ) : (
-          <span className="shrink-0 text-xs font-semibold tracking-wide text-soft uppercase">{user.role}</span>
+          <Badge className="shrink-0 capitalize">{user.role}</Badge>
         )}
       </div>
 
@@ -730,7 +730,7 @@ function ActiveMemberRow({ user, isSelf, canManage }: { user: User; isSelf: bool
       )}
 
       {confirmingRemove && (
-        <div className="mb-3 flex items-center justify-between gap-3 rounded-xl bg-surface-2 px-4 py-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-2 px-4 py-3">
           <p className="text-sm text-ink">
             Remove <span className="font-mono">{user.email}</span> from the team?
           </p>

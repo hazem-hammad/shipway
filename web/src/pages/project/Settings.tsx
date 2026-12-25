@@ -1,5 +1,5 @@
 /**
- * Settings tab: sectioned cards (DESIGN.md's card-header pattern), each saved independently — Save
+ * Settings: sectioned cards (DESIGN.md's card-header pattern), each saved independently — Save
  * stays disabled until that card's own fields are dirty. A 502 from the server (config refresh
  * failed after a runtime/publicDir/startCmd change) renders a calm neutral panel scoped to whichever
  * card triggered it.
@@ -26,7 +26,7 @@ import {
   type ProjectNotifications,
 } from '../../api';
 import { useDatabases, useProject, useProjectNotifications } from '../../hooks';
-import { Badge, Button, Card, CardHeader, Checkbox, Chip, Field, ICON_STROKE, Input, Select, Skeleton, Tabs } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, Checkbox, Chip, Field, ICON_STROKE, Input, Select, Skeleton } from '../../components/ui';
 import { slugify, SLUG_RE } from '../../lib/slug';
 import { errorMessage, type ProvisionError, SaveRow, ToggleRow } from './form';
 import { AccessCard, DeployHookCard, LimitsCard, SourceCard, WebCard } from './Options';
@@ -39,21 +39,15 @@ const DEFAULT_NODE_VERSION = '22';
 
 const RUNTIME_HINT = 'Changing this updates the server config immediately.';
 
-type GroupKey = 'general' | 'deploys' | 'website';
-const GROUPS: { id: GroupKey; label: string }[] = [
-  { id: 'general', label: 'General' },
-  { id: 'deploys', label: 'Deploys' },
-  { id: 'website', label: 'Website' },
-];
+export type SettingsGroup = 'general' | 'deploys' | 'website';
 
-export default function SettingsTab({ projectId }: { projectId: number }) {
+export default function SettingsTab({ projectId, group: active }: { projectId: number; group: SettingsGroup }) {
   const projectQuery = useProject(projectId);
   const queryClient = useQueryClient();
-  const [active, setActive] = useState<GroupKey>('general');
 
   if (projectQuery.isPending) {
     return (
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
         <Skeleton className="h-52 w-full rounded-2xl" />
         <Skeleton className="h-64 w-full rounded-2xl" />
         <Skeleton className="h-56 w-full rounded-2xl" />
@@ -75,12 +69,11 @@ export default function SettingsTab({ projectId }: { projectId: number }) {
     await queryClient.invalidateQueries({ queryKey: ['projects'] });
   }
 
-  // Every group stays mounted, so looking at another one never throws away what was typed.
-  const group = (key: GroupKey) => `flex-col gap-5 ${active === key ? 'flex' : 'hidden'}`;
+  // Every group stays mounted (and ProjectLayout keeps this component across them), so looking at another one never throws away what was typed.
+  const group = (key: SettingsGroup) => `flex-col gap-4 ${active === key ? 'flex' : 'hidden'}`;
 
   return (
-    <div className="flex flex-col gap-5">
-      <Tabs tabs={GROUPS} value={active} onChange={(id) => setActive(id as GroupKey)} />
+    <div className="flex flex-col gap-4">
       <div className={group('general')}>
         <GeneralCard key={`general-${String(project.id)}`} project={project} onSaved={() => void handleSaved()} />
         <BuildRuntimeCard key={`build-${String(project.id)}`} project={project} onSaved={() => void handleSaved()} />
@@ -220,7 +213,7 @@ function NotificationsForm({ projectId, config }: { projectId: number; config: P
         </p>
       )}
 
-      <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-5" noValidate>
+      <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-4" noValidate>
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium text-ink">Recipients</span>
           {recipients.map((email, index) => (
@@ -287,7 +280,7 @@ function NotificationsForm({ projectId, config }: { projectId: number; config: P
             </span>
           )}
         </div>
-        {dirty && savedRecipientCount > 0 && <p className="text-[13px] text-soft">Save your changes before sending a test email.</p>}
+        {dirty && savedRecipientCount > 0 && <p className="text-sm text-soft">Save your changes before sending a test email.</p>}
       </form>
     </div>
   );
@@ -520,7 +513,7 @@ function HealthDeploysCard({ project, onSaved }: { project: Project; onSaved: ()
   return (
     <Card>
       <CardHeader icon={<HeartPulse size={20} strokeWidth={ICON_STROKE} />} title="Health & deploys" description="What happens after a build finishes." />
-      <form onSubmit={(event) => void handleSubmit(event)} className="mt-5 flex max-w-[560px] flex-col gap-5" noValidate>
+      <form onSubmit={(event) => void handleSubmit(event)} className="mt-5 flex max-w-[560px] flex-col gap-4" noValidate>
         <Field label="Health check path" hint="Checked after each deploy before the release goes live. Optional.">
           <Input mono placeholder="/up" value={healthCheckPath} onChange={(event) => change(setHealthCheckPath)(event.target.value)} />
         </Field>
@@ -612,7 +605,7 @@ function PasswordProtectionCard({ project, onSaved }: { project: Project; onSave
         title="Password protection"
         description="Puts an HTTP basic auth prompt in front of the whole site. Gates who can reach it — it does not stop someone who has signed in from viewing the page source."
       />
-      <form onSubmit={(event) => void handleSubmit(event)} className="mt-5 flex max-w-[560px] flex-col gap-5" noValidate>
+      <form onSubmit={(event) => void handleSubmit(event)} className="mt-5 flex max-w-[560px] flex-col gap-4" noValidate>
         <ToggleRow
           label="Require a password"
           description="Every request to this project's domain must authenticate."
@@ -750,7 +743,7 @@ function CloneCard({ project }: { project: Project }) {
         description="Creates a second project with these settings, on a new subdomain, with its own copy of the data."
       />
 
-      <form onSubmit={(event) => void handleClone(event)} className="mt-5 flex flex-col gap-5">
+      <form onSubmit={(event) => void handleClone(event)} className="mt-5 flex flex-col gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Project name">
             <Input

@@ -16,12 +16,12 @@ export default function DomainsSection() {
   const canEdit = useIsAdmin();
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <Card>
         <CardHeader
           icon={<Globe size={20} strokeWidth={ICON_STROKE} />}
           title="Domains"
-          description="Projects get an address under one of these. A project can also have domains of its own, on its Domains tab."
+          description="Projects get an address under one of these. A project can also have domains of its own, on its Domains page."
         />
         <div className="mt-4">
           {query.isPending ? (
@@ -126,7 +126,7 @@ function DomainRow({ domain, isDefault, canEdit }: { domain: BaseDomain; isDefau
           <button
             type="button"
             aria-label={`Remove ${domain.name}`}
-            className={`${LINK_BUTTON} text-danger hover:bg-danger/10`}
+            className={`${LINK_BUTTON} text-danger hover:bg-danger-tint`}
             onClick={() => setConfirming((open) => !open)}
           >
             Remove
@@ -134,7 +134,7 @@ function DomainRow({ domain, isDefault, canEdit }: { domain: BaseDomain; isDefau
         )}
       </div>
 
-      {domain.status === 'pending' && <p className="mb-3 text-[13px] text-soft">Getting a certificate. This takes about a minute.</p>}
+      {domain.status === 'pending' && <p className="mb-3 text-sm text-soft">Getting a certificate. This takes about a minute.</p>}
 
       {domain.status === 'failed' && (
         <form

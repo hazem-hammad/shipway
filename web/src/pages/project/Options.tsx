@@ -414,7 +414,7 @@ export function DeployHookCard({ project }: { project: Project }) {
                 Turn off
               </Button>
             )}
-            {project.hasDeployHook && <p className="text-[13px] text-soft">Replacing or turning it off stops the old address at once.</p>}
+            {project.hasDeployHook && <p className="text-sm text-soft">Replacing or turning it off stops the old address at once.</p>}
           </div>
         ) : (
           <ReadOnlyNotice can="create a deploy hook" />

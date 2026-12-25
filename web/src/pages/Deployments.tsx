@@ -4,8 +4,7 @@
  *
  * Built as a real `<table>`, matching the Projects list — this page is read down its columns
  * ("which of these failed", "which took four minutes"), which is what a table is for. Same system
- * pieces otherwise: hairline row separators, 56px rows, `--surface-2` hover, the 12px uppercase
- * table header DESIGN.md defines.
+ * pieces otherwise: the `data-table` look DESIGN.md defines. Home shows the same table, shortened.
  *
  * **Live.** Two things keep it current, because they answer different failure modes:
  *
@@ -28,12 +27,10 @@ import { ArrowRight, Search } from 'lucide-react';
 import { ApiError, cancelDeployment, isPendingDeploymentStatus, type DeploymentStatus, type GlobalDeployment } from '../api';
 import { useGlobalDeployments } from '../hooks';
 import { formatDuration, formatRelativeTime, shortSha } from '../lib/format';
+import { DeployStatus, TRIGGER_LABEL } from '../components/status';
 import {
-  Badge,
   BranchLabel,
   Button,
-  ButtonLink,
-  Card,
   Chip,
   EmptyState,
   ICON_STROKE,
@@ -41,42 +38,9 @@ import {
   PageHeader,
   Skeleton,
   StatusDot,
+  TableCard,
   Tabs,
-  type StatusDotStatus,
 } from '../components/ui';
-
-const DOT_STATUS_BY_DEPLOY: Record<DeploymentStatus, StatusDotStatus> = {
-  queued: 'warn',
-  running: 'warn',
-  success: 'ok',
-  failed: 'danger',
-  rolled_back: 'ok',
-  canceled: 'idle',
-};
-
-const DEPLOY_STATUS_LABEL: Record<DeploymentStatus, string> = {
-  queued: 'Queued',
-  running: 'Running',
-  success: 'Succeeded',
-  failed: 'Failed',
-  rolled_back: 'Rolled back',
-  canceled: 'Canceled',
-};
-
-const DEPLOY_STATUS_TEXT_CLASS: Record<DeploymentStatus, string> = {
-  queued: 'text-warn',
-  running: 'text-warn',
-  success: 'text-ink',
-  failed: 'text-danger',
-  rolled_back: 'text-warn',
-  canceled: 'text-soft',
-};
-
-const TRIGGER_LABEL: Record<GlobalDeployment['trigger'], string> = {
-  push: 'Push',
-  manual: 'Manual',
-  rollback: 'Rollback',
-};
 
 /** The server's own cap on `GET /api/deployments` when no `limit` is passed. Stated under the table
  * rather than left as a silent truncation. */
@@ -103,7 +67,7 @@ const DEFAULT_VIEW: View = { q: '', status: 'all' };
 
 const STATUS_TABS: { id: StatusFilter; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'active', label: 'In flight' },
+  { id: 'active', label: 'In progress' },
   { id: 'succeeded', label: 'Succeeded' },
   { id: 'failed', label: 'Failed' },
   { id: 'canceled', label: 'Canceled' },
@@ -227,7 +191,7 @@ export default function DeploymentsPage() {
           Could not load deployments.
         </p>
       ) : deployments.length === 0 ? (
-        <DeploymentsEmptyState />
+        <EmptyState title="No deployments yet" message="Deploy a project and it shows up here." action={{ label: 'View projects', href: '/projects' }} />
       ) : (
         <div className="flex flex-col gap-4">
           {showControls && (
@@ -305,9 +269,9 @@ export default function DeploymentsPage() {
               </DeploymentsTableShell>
 
               {deployments.length >= SERVER_LIMIT && (
-                <p className="text-[13px] text-soft">
+                <p className="text-sm text-soft">
                   Showing the {SERVER_LIMIT} most recent deployments. Older ones are on each project&rsquo;s own
-                  Deployments tab.
+                  Deployments page.
                 </p>
               )}
             </>
@@ -341,9 +305,9 @@ function LiveIndicator({ inFlight, updatedAt, fetching }: { inFlight: number; up
 
   if (inFlight > 0) {
     return (
-      <span className="inline-flex items-center gap-2 rounded-full bg-surface-2 px-3 py-1.5 text-sm font-medium text-ink">
+      <span className="inline-flex items-center gap-2 text-sm font-medium text-warn">
         <StatusDot status="warn" pulse />
-        {inFlight} in flight
+        {inFlight} in progress
       </span>
     );
   }
@@ -360,107 +324,100 @@ function LiveIndicator({ inFlight, updatedAt, fetching }: { inFlight: number; up
 // Table
 // ---------------------------------------------------------------------------
 
-/** The card, table and header row — shared with the loading skeleton so the two can't drift into
- * different column sets. `p-0` because a table's hairlines have to reach the card's edges. */
-function DeploymentsTableShell({ children }: { children: ReactNode }) {
+/** The card, table and header row, shared with the loading skeleton so the two can't drift into
+ * different column sets. `short` is Home's version: without the trigger and the branch. */
+export function DeploymentsTableShell({ short = false, children }: { short?: boolean; children: ReactNode }) {
   return (
-    <Card className="overflow-hidden p-0">
-      <table className="w-full border-collapse text-left">
+    <TableCard>
+      <table className="data-table">
         <thead>
-          <tr className="border-b border-line">
-            <th scope="col" className="px-4 py-2.5 text-xs font-medium tracking-wide text-soft uppercase">
-              Project
-            </th>
-            <th scope="col" className="px-4 py-2.5 text-xs font-medium tracking-wide text-soft uppercase">
-              Status
-            </th>
-            <th scope="col" className="hidden px-4 py-2.5 text-xs font-medium tracking-wide text-soft uppercase md:table-cell">
-              Trigger
-            </th>
-            <th scope="col" className="hidden px-4 py-2.5 text-xs font-medium tracking-wide text-soft uppercase md:table-cell">
-              Branch
-            </th>
-            <th scope="col" className="hidden px-4 py-2.5 text-xs font-medium tracking-wide text-soft uppercase lg:table-cell">
+          <tr>
+            <th scope="col">Project</th>
+            <th scope="col">Result</th>
+            {!short && (
+              <>
+                <th scope="col" className="hidden md:table-cell">
+                  Trigger
+                </th>
+                <th scope="col" className="hidden md:table-cell">
+                  Branch
+                </th>
+              </>
+            )}
+            <th scope="col" className="hidden lg:table-cell">
               Commit
             </th>
-            <th scope="col" className="px-4 py-2.5 text-xs font-medium tracking-wide text-soft uppercase">
-              Duration
+            <th scope="col" className="hidden sm:table-cell">
+              Took
             </th>
-            <th scope="col" className="hidden px-4 py-2.5 text-xs font-medium tracking-wide text-soft uppercase sm:table-cell">
+            <th scope="col" className="hidden sm:table-cell">
               Started
             </th>
-            <th scope="col" className="px-4 py-2.5 text-right text-xs font-medium tracking-wide text-soft uppercase">
+            <th scope="col">
               <span className="sr-only">Actions</span>
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-line">{children}</tbody>
+        <tbody>{children}</tbody>
       </table>
-    </Card>
+    </TableCard>
   );
 }
 
-function DeploymentRow({ deployment }: { deployment: GlobalDeployment }) {
+export function DeploymentRow({ deployment, short = false }: { deployment: GlobalDeployment; short?: boolean }) {
   const href = `/projects/${String(deployment.projectId)}/deployments/${String(deployment.id)}`;
   const active = isPendingDeploymentStatus(deployment.status);
+  const started = deployment.startedAt !== null ? formatRelativeTime(deployment.startedAt) : 'Not started';
 
   return (
-    <tr className="group h-14 transition-colors duration-150 ease-out hover:bg-surface-2">
-      <td className="px-4">
+    <tr className="group">
+      <td>
         <Link
           href={`/projects/${String(deployment.projectId)}`}
-          className="block truncate text-base font-semibold text-ink transition-colors duration-150 ease-out hover:text-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className={`block max-w-[10.5rem] truncate rounded text-base font-semibold text-ink transition-colors duration-150 ease-out hover:text-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${short ? 'sm:max-w-[13rem]' : 'sm:max-w-[16rem]'}`}
         >
           {deployment.projectName}
         </Link>
-        <span className="block truncate font-mono text-xs text-soft">{deployment.projectSlug}</span>
+        <span className="block text-xs text-soft sm:hidden">{started}</span>
       </td>
 
-      <td className="px-4">
-        <span className="inline-flex items-center gap-2">
-          {/* Pulses only while something is actually happening — `StatusDot` pulses `warn` by
-              default, which is exactly queued and running. */}
-          <StatusDot status={DOT_STATUS_BY_DEPLOY[deployment.status]} />
-          <span className={`text-sm font-medium ${DEPLOY_STATUS_TEXT_CLASS[deployment.status]}`}>
-            {DEPLOY_STATUS_LABEL[deployment.status]}
-          </span>
-        </span>
+      <td>
+        <DeployStatus status={deployment.status} />
       </td>
 
-      <td className="hidden px-4 md:table-cell">
-        <Badge>{TRIGGER_LABEL[deployment.trigger]}</Badge>
-      </td>
+      {!short && (
+        <>
+          <td className="hidden text-soft md:table-cell">{TRIGGER_LABEL[deployment.trigger]}</td>
+          <td className="hidden md:table-cell">
+            <BranchLabel branch={deployment.branch} className="max-w-[12rem]" />
+          </td>
+        </>
+      )}
 
-      <td className="hidden px-4 md:table-cell">
-        <BranchLabel branch={deployment.branch} className="max-w-[12rem]" />
-      </td>
-
-      <td className="hidden max-w-[24rem] px-4 lg:table-cell">
+      <td className="hidden w-full max-w-0 lg:table-cell">
         <span className="flex min-w-0 items-center gap-2">
-          {deployment.commitSha && <Chip>{shortSha(deployment.commitSha)}</Chip>}
-          <span className="truncate text-sm text-soft" title={deployment.commitMessage ?? undefined}>
-            {deployment.commitMessage ?? 'no commit message'}
+          {!short && deployment.commitSha && <Chip>{shortSha(deployment.commitSha)}</Chip>}
+          <span className="truncate text-soft" title={deployment.commitMessage ?? undefined}>
+            {deployment.commitMessage ?? 'No commit message'}
           </span>
         </span>
       </td>
 
-      <td className="px-4">
+      <td className="hidden sm:table-cell">
         <DeploymentDuration deployment={deployment} />
       </td>
 
-      <td className="hidden px-4 text-sm text-soft sm:table-cell">
-        {deployment.startedAt !== null ? formatRelativeTime(deployment.startedAt) : 'not started'}
-      </td>
+      <td className="hidden whitespace-nowrap text-soft sm:table-cell">{started}</td>
 
-      <td className="px-4">
+      <td>
         <div className="flex items-center justify-end gap-2">
           {active && <CancelButton deploymentId={deployment.id} />}
           <Link
             href={href}
             aria-label={`Open the deploy log for ${deployment.projectName}`}
-            className="rounded text-icon opacity-60 transition-opacity duration-150 ease-out group-hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            className="grid h-8 w-8 place-items-center rounded-lg text-icon transition-colors duration-150 ease-out group-hover:text-ink hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
-            <ArrowRight size={18} strokeWidth={ICON_STROKE} aria-hidden />
+            <ArrowRight size={16} strokeWidth={ICON_STROKE} aria-hidden />
           </Link>
         </div>
       </td>
@@ -531,70 +488,53 @@ function DeploymentDuration({ deployment }: { deployment: Pick<GlobalDeployment,
   }, [live]);
 
   if (deployment.status === 'running' && deployment.startedAt !== null) {
-    return <span className="font-mono text-sm text-ink tabular-nums">{formatDuration(now - deployment.startedAt)}</span>;
+    return <span className="whitespace-nowrap text-ink tabular-nums">{formatDuration(now - deployment.startedAt)}</span>;
   }
   if (deployment.status === 'queued') {
-    return <span className="text-sm text-soft">Waiting…</span>;
+    return <span className="text-sm text-soft">Waiting</span>;
   }
   if (deployment.startedAt !== null && deployment.finishedAt !== null) {
-    return <span className="font-mono text-sm text-soft tabular-nums">{formatDuration(deployment.finishedAt - deployment.startedAt)}</span>;
+    return <span className="whitespace-nowrap text-soft tabular-nums">{formatDuration(deployment.finishedAt - deployment.startedAt)}</span>;
   }
   return <span className="text-sm text-soft">&mdash;</span>;
-}
-
-// ---------------------------------------------------------------------------
-// Empty state.
-// ---------------------------------------------------------------------------
-
-function DeploymentsEmptyState() {
-  return (
-    <div className="flex flex-col items-center gap-4 rounded-2xl border border-line bg-surface px-8 py-14 text-center">
-      <p className="max-w-md text-lg text-soft">No deployments yet. Deploy a project to see activity here.</p>
-      <ButtonLink href="/projects" variant="secondary">
-        View projects
-      </ButtonLink>
-    </div>
-  );
 }
 
 // ---------------------------------------------------------------------------
 // Loading skeleton — the same columns as the real table, so nothing jumps when it fills.
 // ---------------------------------------------------------------------------
 
-function DeploymentsSkeletonRows() {
+export function DeploymentsSkeletonRows({ short = false }: { short?: boolean }) {
   return (
     <>
       {[0, 1, 2, 3, 4].map((row) => (
-        <tr key={row} className="h-14">
-          <td className="px-4">
+        <tr key={row}>
+          <td>
             <Skeleton className="h-4 w-28" />
-            <Skeleton className="mt-1.5 h-3 w-20" />
           </td>
-          <td className="px-4">
-            <div className="flex items-center gap-2">
-              <Skeleton className="h-2 w-2 rounded-full" />
-              <Skeleton className="h-4 w-16" />
-            </div>
-          </td>
-          <td className="hidden px-4 md:table-cell">
-            <Skeleton className="h-6 w-16 rounded-full" />
-          </td>
-          <td className="hidden px-4 md:table-cell">
+          <td>
             <Skeleton className="h-4 w-20" />
           </td>
-          <td className="hidden px-4 lg:table-cell">
+          {!short && (
+            <>
+              <td className="hidden md:table-cell">
+                <Skeleton className="h-4 w-12" />
+              </td>
+              <td className="hidden md:table-cell">
+                <Skeleton className="h-4 w-20" />
+              </td>
+            </>
+          )}
+          <td className="hidden w-full lg:table-cell">
             <Skeleton className="h-4 w-48" />
           </td>
-          <td className="px-4">
+          <td className="hidden sm:table-cell">
             <Skeleton className="h-4 w-12" />
           </td>
-          <td className="hidden px-4 sm:table-cell">
+          <td className="hidden sm:table-cell">
             <Skeleton className="h-4 w-16" />
           </td>
-          <td className="px-4">
-            <div className="flex justify-end">
-              <Skeleton className="h-5 w-5 rounded" />
-            </div>
+          <td>
+            <Skeleton className="ml-auto h-4 w-4" />
           </td>
         </tr>
       ))}

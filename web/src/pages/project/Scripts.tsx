@@ -17,7 +17,7 @@ export default function ScriptsTab({ projectId }: { projectId: number }) {
 
   if (projectQuery.isPending) {
     return (
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
         <Skeleton className="h-64 w-full rounded-2xl" />
         <Skeleton className="h-64 w-full rounded-2xl" />
       </div>
@@ -71,7 +71,7 @@ function ScriptsForm({ project }: { project: Project }) {
   }
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-5" noValidate>
+    <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-4" noValidate>
       <Card>
         <CardHeader
           icon={<PlayCircle size={20} strokeWidth={ICON_STROKE} />}

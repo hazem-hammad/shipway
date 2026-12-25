@@ -152,7 +152,7 @@ export default function CronTab({ projectId }: { projectId: number }) {
       )}
 
       {data && (
-        <div className="mt-4 flex flex-col gap-1.5 text-[13px] text-soft">
+        <div className="mt-4 flex flex-col gap-1.5 text-sm text-soft">
           <span className="flex items-center gap-2">
             <FolderOpen size={14} strokeWidth={ICON_STROKE} aria-hidden />
             Commands run in <code className="font-mono">{data.workingDir}</code>
@@ -317,9 +317,9 @@ function SchedulePreview({ expression, timezone }: { expression: string; timezon
         <Chip>{expression}</Chip>
       </div>
       {upcoming.length > 0 ? (
-        <span className="text-[13px] text-soft">Next: {upcoming.join(' · ')}</span>
+        <span className="text-sm text-soft">Next: {upcoming.join(' · ')}</span>
       ) : (
-        <span className="text-[13px] text-soft">Runs when the server boots.</span>
+        <span className="text-sm text-soft">Runs when the server boots.</span>
       )}
     </div>
   );
@@ -365,7 +365,7 @@ function CommandField({ project, value, onChange, error }: { project: Project | 
         <Input mono required value={value} onChange={(event) => onChange(event.target.value)} className="w-full max-w-[420px]" />
       </Field>
 
-      {rewritten && <p className="text-[13px] text-soft">Runs as <code className="font-mono text-ink">{rewritten}</code></p>}
+      {rewritten && <p className="text-sm text-soft">Runs as <code className="font-mono text-ink">{rewritten}</code></p>}
     </div>
   );
 }
@@ -433,7 +433,7 @@ function CronForm({
   }
 
   const body = (
-    <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-5" noValidate>
+    <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-4" noValidate>
       <ScheduleBuilder parts={parts} onChange={setParts} error={scheduleError} />
       <SchedulePreview expression={schedule} timezone={context.timezone} />
       <CommandField project={project} value={command} onChange={setCommand} error={commandError} />
@@ -513,14 +513,14 @@ function CronRow({
           <div className="flex flex-wrap items-center gap-2.5">
             {/* The sentence leads, the expression follows it — an expression alone is the thing
                 nobody reads correctly under time pressure. */}
-            <span className="text-[15px] font-semibold text-ink">{description ?? 'Unrecognized schedule'}</span>
+            <span className="text-base font-semibold text-ink">{description ?? 'Unrecognized schedule'}</span>
             <Chip>{cron.schedule}</Chip>
             {!description && <Badge tone="danger">Invalid</Badge>}
           </div>
           <p className="mt-1 truncate font-mono text-sm text-soft" title={cron.command}>
             {cron.command}
           </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-soft">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-soft">
             {nextRun && (
               <span className="flex items-center gap-1.5">
                 <Clock size={13} strokeWidth={ICON_STROKE} aria-hidden />

@@ -359,7 +359,18 @@ export interface Project {
   /** The address to show and link to; `null` until the main domain is set. */
   domain: string | null;
   builtInDomain: string | null;
+  /** Absent when the server does not know; the pages then show nothing for it. */
+  runtime?: ProjectRuntime;
   createdAt: number;
+}
+
+export type RuntimeState = 'running' | 'stopped' | 'crashed' | 'not_here' | 'static';
+
+/** Whether the project is up right now, which its last deployment does not tell. */
+export interface ProjectRuntime {
+  state: RuntimeState;
+  /** When it entered this state (ISO 8601). */
+  since?: string;
 }
 
 export interface LastDeployment {

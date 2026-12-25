@@ -1,109 +1,100 @@
 @import 'tailwindcss';
 
-@import '@fontsource/outfit/400.css';
-@import '@fontsource/outfit/500.css';
-@import '@fontsource/outfit/600.css';
+@import '@fontsource-variable/hanken-grotesk';
 @import '@fontsource/ibm-plex-mono/400.css';
 @import '@fontsource/ibm-plex-mono/500.css';
 
 /*
- * ===========================================================================
- * Shipway v2 design tokens (DESIGN.md is binding).
+ * Shipway v3 design tokens (DESIGN.md explains them).
  *
- * The tokens live as plain CSS custom properties on :root (light) with a
- * `.dark` override block, and are mapped into Tailwind via `@theme inline`
- * so the generated utilities emit var(...) and flip automatically with the
- * `dark` class on <html>.
+ * Plain custom properties on :root with a `.dark` override block, mapped into Tailwind through
+ * `@theme inline`, so every utility flips with the `dark` class on <html>. The values are the Ops
+ * board's, so the two tools read as one family.
  *
- * UTILITY VOCABULARY — use these names everywhere from Task 1 on:
+ *   page background    bg-page                      secondary text      text-soft
+ *   cards, tables      bg-surface                   labels, placeholder text-faint
+ *   wells, hover       bg-surface-2                 links               text-link
+ *   pressed, tracks    bg-surface-3                 selected            bg-accent-soft text-accent-text
+ *   hairlines          border-line                  solid buttons       bg-primary text-primary-fg
+ *   control borders    border-line-strong           focus               ring-focus
+ *   semantic text      text-ok / -warn / -danger    semantic fills      bg-ok-tint / -warn-tint / -danger-tint
+ *   side menu          bg-side, text-side-ink(-2/-3), border-side-line, bg-side-hover, bg-side-on
  *
- *   surface            | utility examples                  | token
- *   -------------------+-----------------------------------+---------------
- *   page background    | bg-page                           | --bg
- *   cards / sidebar    | bg-surface                        | --surface
- *   nested wells,hover | bg-surface-2                      | --surface-2
- *   active nav,pressed | bg-surface-3                      | --surface-3
- *   hairlines          | border-line, divide-line          | --border
- *   primary text       | text-ink                          | --text
- *   secondary text     | text-soft                         | --text-soft
- *   labels/placeholder | text-faint                        | --text-faint
- *   icon stroke        | text-icon                         | --icon
- *   solid buttons      | bg-primary text-primary-fg        | --primary
- *   focus ring         | ring-focus                        | --focus (40% alpha baked in)
- *   semantic           | text-ok / text-warn / text-danger | --ok / --warn / --danger
- *   ok badge           | bg-ok-tint text-ok-tint-fg        | --ok-tint(-fg)
- *   icon-chip tints    | bg-tint-{orange,purple,green}     | --tint-*(-fg)
- *   gradient CTA       | class `cta` (below)               | --cta-from/--cta-to
- *   terminal (fixed)   | bg-term text-term-text            | --term* (same in both themes)
- *
- *   type scale (px)    | 11    12    13.5  14    15    16    22    28
- *   utility            | 2xs   xs    sm    base  lg    xl    2xl   3xl
- *   (nav items are 14.5px: use text-[14.5px]; body copy is text-base.)
- *
- *   fonts: font-sans = Outfit (UI), font-mono = IBM Plex Mono (data: shas,
- *   env, tokens, cron, terminal).
- * ===========================================================================
+ *   type (px)          2xs 11 · xs 12 · sm 13 · base 14 · lg 14 · xl 15 · 2xl 18 · 3xl 22
  */
 
 :root {
-  --bg: #f7f7f8;
+  --bg: #f8f8f9;
   --surface: #ffffff;
-  --surface-2: #f4f4f5;
-  --surface-3: #ededef;
-  --border: #ececee;
-  --text: #18181b;
-  --text-soft: #8e8e93;
-  --text-faint: #a8a8ad;
-  --icon: #6b6b70;
-  --primary: #141416;
+  --surface-2: #f4f5f7;
+  --surface-3: #ebedf1;
+  --border: #e2e4e9;
+  --border-strong: #c9cdd6;
+  --text: #1e2024;
+  --text-soft: #505764;
+  --text-faint: #636a77;
+  --icon: #636a77;
+  --primary: #1868db;
+  --primary-hover: #1558bc;
   --primary-fg: #ffffff;
-  --cta-from: #8b5cf6;
-  --cta-to: #3b82f6;
-  --cta-fg: #ffffff;
-  --ok: #22c55e;
-  --warn: #f59e0b;
-  --danger: #ef4444;
-  --ok-tint: #e8f8ee;
-  --ok-tint-fg: #1b9e4b;
-  --tint-orange: #fff3e8;
-  --tint-orange-fg: #f59e0b;
-  --tint-purple: #f3efff;
-  --tint-purple-fg: #8b5cf6;
-  --tint-green: #e8f8ee;
-  --tint-green-fg: #22c55e;
-  --link: #3b82f6;
-  --focus: rgb(59 130 246 / 0.4);
+  --accent-soft: #e9f2fe;
+  --accent-text: #1558bc;
+  --ok: #187a4f;
+  --warn: #855a08;
+  --danger: #bf2f24;
+  --ok-tint: #dcf5e8;
+  --ok-tint-fg: #187a4f;
+  --warn-tint: #fdf1d3;
+  --danger-tint: #fdeae8;
+  --dot-ok: #22a06b;
+  --dot-warn: #d9921a;
+  --dot-danger: #d8392c;
+  --dot-idle: #c9cdd6;
+  --link: #1558bc;
+  --focus: rgb(24 104 219 / 0.55);
+  --side: #1558bc;
+  --side-2: #175fca;
+  --side-ink: #ffffff;
+  --side-ink-2: #e3edff;
+  --side-ink-3: #d3e2fd;
+  --side-line: rgb(255 255 255 / 0.18);
+  --side-hover: rgb(255 255 255 / 0.1);
+  --side-on: rgb(255 255 255 / 0.19);
 }
 
 .dark {
-  --bg: #0f0f10;
-  --surface: #1a1a1c;
-  --surface-2: #232326;
-  --surface-3: #2a2a2e;
-  --border: #26262a;
-  --text: #f4f4f5;
-  --text-soft: #8e8e93;
-  --text-faint: #6e6e73;
-  --icon: #a0a0a5;
-  --primary: #ffffff;
-  --primary-fg: #141416;
-  /* Dark CTA is solid lime, black text (DESIGN.md): both gradient stops collapse to lime. */
-  --cta-from: #c8f135;
-  --cta-to: #c8f135;
-  --cta-fg: #141416;
-  --ok: #4ade80;
-  --warn: #fbbf24;
-  --danger: #f87171;
-  --ok-tint: #173322;
-  --ok-tint-fg: #4ade80;
-  --tint-orange: rgb(245 158 11 / 0.15);
-  --tint-orange-fg: #fbbf24;
-  --tint-purple: rgb(139 92 246 / 0.15);
-  --tint-purple-fg: #a78bfa;
-  --tint-green: rgb(34 197 94 / 0.15);
-  --tint-green-fg: #4ade80;
-  --link: #60a5fa;
-  --focus: rgb(200 241 53 / 0.4);
+  --bg: #111214;
+  --surface: #18191c;
+  --surface-2: #202225;
+  --surface-3: #2a2d31;
+  --border: #2e3136;
+  --border-strong: #454a52;
+  --text: #e8e9ec;
+  --text-soft: #b4b9c3;
+  --text-faint: #a0a5b0;
+  --icon: #a0a5b0;
+  --primary: #669df1;
+  --primary-hover: #85b1f5;
+  --primary-fg: #111b2c;
+  --accent-soft: #1c2b42;
+  --accent-text: #9cc1fa;
+  --ok: #4bce97;
+  --warn: #e6bb55;
+  --danger: #f58a80;
+  --ok-tint: #16342a;
+  --ok-tint-fg: #4bce97;
+  --warn-tint: #3a2e12;
+  --danger-tint: #43211e;
+  --dot-ok: #4bce97;
+  --dot-warn: #e6bb55;
+  --dot-danger: #f58a80;
+  --dot-idle: #5b616b;
+  --link: #8db6f6;
+  --focus: rgb(133 177 245 / 0.6);
+  --side: #124a9f;
+  --side-2: #1452b0;
+  --side-ink-2: #dbe7fc;
+  --side-ink-3: #c5d8f8;
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -112,18 +103,22 @@
   /* Kill Tailwind's stock palette so token names are the only color vocabulary. */
   --color-*: initial;
 
-  /* ---- v2 vocabulary ---- */
+  /* ---- vocabulary ---- */
   --color-page: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
   --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
   --color-ink: var(--text);
   --color-soft: var(--text-soft);
   --color-faint: var(--text-faint);
   --color-icon: var(--icon);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
   --color-primary-fg: var(--primary-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
   --color-focus: var(--focus);
   --color-link: var(--link);
   --color-ok: var(--ok);
@@ -131,12 +126,15 @@
   --color-danger: var(--danger);
   --color-ok-tint: var(--ok-tint);
   --color-ok-tint-fg: var(--ok-tint-fg);
-  --color-tint-orange: var(--tint-orange);
-  --color-tint-orange-fg: var(--tint-orange-fg);
-  --color-tint-purple: var(--tint-purple);
-  --color-tint-purple-fg: var(--tint-purple-fg);
-  --color-tint-green: var(--tint-green);
-  --color-tint-green-fg: var(--tint-green-fg);
+  --color-warn-tint: var(--warn-tint);
+  --color-danger-tint: var(--danger-tint);
+  --color-side: var(--side);
+  --color-side-ink: var(--side-ink);
+  --color-side-ink-2: var(--side-ink-2);
+  --color-side-ink-3: var(--side-ink-3);
+  --color-side-line: var(--side-line);
+  --color-side-hover: var(--side-hover);
+  --color-side-on: var(--side-on);
   --color-white: #ffffff;
   --color-black: #000000;
   --color-transparent: transparent;
@@ -149,17 +147,23 @@
   --color-term-err: #f87171;
 
   /* ---- type ---- */
-  --font-sans: 'Outfit', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Hanken Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --text-2xs: 0.6875rem; /* 11px  section labels */
-  --text-xs: 0.75rem; /*    12px  table headers, timestamps */
-  --text-sm: 0.84375rem; /* 13.5px labels, descriptions */
-  --text-base: 0.875rem; /* 14px  body */
-  --text-lg: 0.9375rem; /*  15px  page subtitle, CTA label */
-  --text-xl: 1rem; /*        16px  card title */
-  --text-2xl: 1.375rem; /*   22px  empty-state headline */
-  --text-3xl: 1.75rem; /*    28px  page title */
+  --text-2xs: 0.6875rem; /* 11px section labels */
+  --text-xs: 0.75rem; /*    12px table headers, meta */
+  --text-sm: 0.8125rem; /*  13px table cells, descriptions, labels */
+  --text-base: 0.875rem; /* 14px body, controls */
+  --text-lg: 0.875rem; /*   14px page subtitle, explainers */
+  --text-xl: 0.9375rem; /*  15px card title */
+  --text-2xl: 1.125rem; /*  18px empty-state headline */
+  --text-3xl: 1.375rem; /*  22px page title */
+
+  /* ---- corners: small and the same everywhere ---- */
+  --radius-md: 4px;
+  --radius-lg: 5px;
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
 }
 
 @layer base {
@@ -167,26 +171,64 @@
     background-color: var(--bg);
     color: var(--text);
     font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
   }
 }
 
-@utility cta {
-  /* The one loud gradient: New Project pill (light). Dark collapses to solid lime. */
-  background-image: linear-gradient(to right, var(--cta-from), var(--cta-to));
-  color: var(--cta-fg);
+/* The blue side menu, and the phone's top bar. */
+@utility side-surface {
+  background-image: linear-gradient(to bottom, var(--side), var(--side-2));
+  color: var(--side-ink);
 }
 
 @utility section-label {
-  /* 11px/600 uppercase 0.08em tracking, --text-faint (DESIGN.md Typography). */
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--text-faint);
 }
 
-/* Status-dot pulse: subtle 1.6s opacity pulse on running/queued dots only, and switched off
+/* Tables: one look for every list of rows. Put `data-table` on the <table>. */
+@utility data-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+
+  & thead th {
+    height: 36px;
+    padding: 0 16px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-faint);
+    white-space: nowrap;
+  }
+
+  & tbody td {
+    height: 48px;
+    padding: 6px 16px;
+    font-size: 0.8125rem;
+  }
+
+  & tbody tr + tr td {
+    border-top: 1px solid var(--border);
+  }
+
+  & tbody tr:hover td {
+    background: var(--surface-2);
+  }
+
+  @media (width < 40rem) {
+    & thead th,
+    & tbody td {
+      padding-inline: 12px;
+    }
+  }
+}
+
+/* Status-dot pulse: a subtle 1.6s opacity pulse on running/queued dots only, and switched off
    entirely for anyone who asked for reduced motion (DESIGN.md Status dots + Motion). */
 @keyframes dot-pulse {
   0%,

@@ -140,7 +140,7 @@ function MailForm({ config }: { config: MailConfig }) {
 
   return (
     <div className="flex max-w-[640px] flex-col gap-8">
-      <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-5" noValidate>
+      <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-4" noValidate>
         <div role="radiogroup" aria-label="Mail driver" className="flex flex-col gap-2">
           {DRIVER_OPTIONS.map((option) => (
             <label
@@ -337,7 +337,7 @@ function MailForm({ config }: { config: MailConfig }) {
                 }}
               />
             </Field>
-            <p className="font-mono text-[13px] text-soft">
+            <p className="font-mono text-sm text-soft">
               {region.trim() === '' ? 'Pick a region to see the endpoint.' : `${sesSmtpHost(region)}:587 (STARTTLS)`}
             </p>
           </div>
@@ -387,7 +387,7 @@ function MailForm({ config }: { config: MailConfig }) {
             </span>
           )}
         </form>
-        {dirty && <p className="text-[13px] text-soft">Save your changes before sending a test email.</p>}
+        {dirty && <p className="text-sm text-soft">Save your changes before sending a test email.</p>}
       </div>
       )}
     </div>
