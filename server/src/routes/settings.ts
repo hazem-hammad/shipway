@@ -25,6 +25,7 @@ const settingsUpdateSchema = z
     cloudflare_zone_id: z.string().min(1),
     notify_webhook_url: z.string().min(1),
     notify_on_success: z.boolean(),
+    terminal_enabled: z.boolean(),
   })
   .partial();
 
@@ -36,6 +37,8 @@ interface SettingsResponse {
   cloudflare_zone_id: string | null;
   notify_webhook_url: string | null;
   notify_on_success: boolean | null;
+  /** Whether admins can run commands in a project from the dashboard. Off until someone turns it on. */
+  terminal_enabled: boolean;
   github_app: { configured: boolean };
 }
 
@@ -57,6 +60,7 @@ function buildSettingsResponse(db: ShipwayDb): SettingsResponse {
     cloudflare_zone_id: getSetting<string>(db, 'cloudflare_zone_id'),
     notify_webhook_url: getSetting<string>(db, 'notify_webhook_url'),
     notify_on_success: getSetting<boolean>(db, 'notify_on_success'),
+    terminal_enabled: getSetting<boolean>(db, 'terminal_enabled') === true,
     github_app: { configured: githubAppRow !== undefined },
   };
 }

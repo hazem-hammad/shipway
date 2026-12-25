@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { AUDIT_CATEGORIES, categoryForAction } from '../src/routes/audit.js';
+import { recordAudit } from '../src/services/audit.js';
 import { buildOwnerApp, createAdmin, createMember } from './helpers.js';
 
 /** Project creation needs `base_domain`/`server_ip` configured (dev mode's shared `FakeDnsClient` +
@@ -36,6 +37,12 @@ const ALL_EMITTED_ACTIONS = [
   'database.create',
   'database.drop',
   'database.inject',
+  'database.backup',
+  'database.backup.schedule',
+  'database.backup.download',
+  'database.backup.delete',
+  'database.backup.failed',
+  'database.restore',
   'deploy.trigger',
   'deploy.rollback',
   'deploy.cancel',
@@ -60,6 +67,15 @@ const ALL_EMITTED_ACTIONS = [
   'project.process.restart',
   'project.hook.create',
   'project.hook.remove',
+  'project.down',
+  'project.recovered',
+  'preview.create',
+  'preview.remove',
+  'preview.settings',
+  'preview.env',
+  'terminal.open',
+  'terminal.run',
+  'terminal.close',
   'settings.update',
   'settings.domain.add',
   'settings.domain.default',
@@ -97,6 +113,16 @@ describe('categoryForAction: completeness', () => {
 });
 
 describe('GET /api/audit', () => {
+  it('shows what was typed in a terminal to admins only', async () => {
+    const { app, cookie } = await buildOwnerApp();
+    const member = await createMember(app);
+    recordAudit(app.db, { actorName: 'Owner', action: 'terminal.run', targetType: 'project', targetName: 'Shop', meta: { command: 'login --password x' } });
+    const metaFor = async (as: string) => ((await app.inject({ method: 'GET', url: '/api/audit?category=projects', headers: { cookie: as } })).json() as { events: { meta: unknown }[] }).events[0]!.meta;
+    expect(await metaFor(cookie)).toEqual({ command: 'login --password x' });
+    expect(await metaFor(member.cookie)).toBeNull();
+    await app.close();
+  });
+
   it('lists events newest-first with the documented row shape', async () => {
     const { app, cookie } = await buildOwnerApp();
 

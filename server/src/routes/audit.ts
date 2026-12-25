@@ -8,7 +8,7 @@ import { and, count, desc, eq, gte, like, lt, or, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { auditEvents } from '../db/schema.js';
-import { requireRole } from '../lib/authz.js';
+import { hasRole, requireRole } from '../lib/authz.js';
 import { getActor, getAuditEnabled, getAuditRetentionDays, recordAudit, setAuditEnabled, setAuditRetentionDays } from '../services/audit.js';
 
 /**
@@ -19,7 +19,7 @@ import { getActor, getAuditEnabled, getAuditRetentionDays, recordAudit, setAudit
  *
  * Every namespace any `recordAudit` call site in the codebase currently emits must appear in
  * exactly one of these arrays: `auth`, `cron`, `database`, `deploy`, `github`, `notification`,
- * `project`, `service`, `settings`, `user`, `worker`, `audit` (this route's own `audit.config`).
+ * `preview`, `project`, `service`, `settings`, `terminal`, `user`, `worker`, `audit` (this route's own `audit.config`).
  * `test/audit-routes.test.ts`'s `categoryForAction: completeness` suite hardcodes every
  * currently-emitted action string and asserts each resolves to a category here — an action whose
  * namespace isn't listed below would be silently unreachable by every non-'all' tab filter.
@@ -29,7 +29,7 @@ export type AuditCategory = (typeof AUDIT_CATEGORIES)[number];
 
 const CATEGORY_NAMESPACES: Record<AuditCategory, readonly string[]> = {
   deployments: ['deploy'],
-  projects: ['project', 'worker', 'cron'],
+  projects: ['project', 'worker', 'cron', 'preview', 'terminal'],
   databases: ['database'],
   team: ['user'],
   settings: ['settings', 'github', 'notification', 'audit', 'auth', 'service', 'token'],
@@ -146,7 +146,10 @@ export async function auditRoutes(app: FastifyInstance): Promise<void> {
       counts[c] = row?.n ?? 0;
     }
 
-    return { events: page.map(toDto), nextCursor, counts };
+    // What an admin typed in a terminal can hold a password, and members read this list too.
+    const events = page.map(toDto);
+    if (!hasRole(request, 'admin')) for (const event of events) if (event.action === 'terminal.run') event.meta = null;
+    return { events, nextCursor, counts };
   });
 
   app.get('/api/audit/config', async () => {

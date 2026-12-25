@@ -20,6 +20,14 @@ export function roleAtLeast(role: Role, min: Role): boolean {
   return ROLE_RANK[role] >= ROLE_RANK[min];
 }
 
+/** Whether the calling user's role, read from the db now, meets `min`. No user counts as a member. */
+export function hasRole(request: FastifyRequest, min: Role): boolean {
+  const userId = currentUserId(request);
+  const row =
+    userId === undefined ? undefined : request.server.db.select({ role: users.role }).from(users).where(eq(users.id, userId)).get();
+  return roleAtLeast(row?.role ?? 'member', min);
+}
+
 /**
  * Reads the calling user's role from the db (via `request.server.db`, the Fastify instance
  * every route handler runs on) and, if it doesn't meet `min`, sends the spec's 403 body
@@ -29,12 +37,7 @@ export function roleAtLeast(role: Role, min: Role): boolean {
  * defensively) is treated as the lowest role and also 403s.
  */
 export function requireRole(request: FastifyRequest, reply: FastifyReply, min: Extract<Role, 'admin' | 'owner'>): boolean {
-  const userId = currentUserId(request);
-  const row =
-    userId === undefined ? undefined : request.server.db.select({ role: users.role }).from(users).where(eq(users.id, userId)).get();
-  const role: Role = row?.role ?? 'member';
-
-  if (!roleAtLeast(role, min)) {
+  if (!hasRole(request, min)) {
     reply.code(403).send({ error: `requires ${min}` });
     return false;
   }

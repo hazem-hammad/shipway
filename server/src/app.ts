@@ -22,6 +22,7 @@ import { auditRoutes } from './routes/audit.js';
 import { authRoutes } from './routes/auth.js';
 import { backupRoutes } from './routes/backups.js';
 import { cloudflareRoutes } from './routes/cloudflare.js';
+import { consoleRoutes } from './routes/console.js';
 import { cronRoutes } from './routes/cron.js';
 import { databaseRoutes, servicesRoutes } from './routes/databases.js';
 import { domainRoutes } from './routes/domains.js';
@@ -54,6 +55,7 @@ import { makeGitOps, type GitOps } from './services/git.js';
 import { GitHubService, resolveCloneUrl, type GithubAppConfig } from './services/github.js';
 import { DEFAULT_MAIL_TIMEOUT_MS } from './services/mailer.js';
 import { Backups, type BackupDeps } from './services/backups.js';
+import { CONSOLE_LIMITS, ProjectConsole, type ConsoleLimits } from './services/console.js';
 import { Previews } from './services/previews.js';
 import { checkLocalSite, folderBytes, startProjectWatch, type ProjectWatchDeps, type ProjectWatchHandle } from './services/projectwatch.js';
 import { startServiceWatch, type ServiceWatchHandle } from './services/servicewatch.js';
@@ -97,6 +99,8 @@ declare module 'fastify' {
     queue: DeployQueue;
     /** Makes and removes the previews of pull requests. */
     previews: Previews;
+    /** The terminals open in people's browsers. */
+    console: ProjectConsole;
     /** Provisions/deprovisions MySQL/Postgres databases; backed by `mysql_admin_url`/`postgres_admin_url` settings. */
     dbAdmin: DbAdmin;
     /** Git plumbing (mirror fetch, release export, remote branch listing). Shared by the deploy
@@ -208,6 +212,8 @@ export async function buildApp(
   cfg: Config,
   deps: {
     fetchImpl?: typeof fetch;
+    /** Shorter limits of the terminal, for tests. */
+    consoleLimits?: Partial<ConsoleLimits>;
     githubStateTtlMs?: number;
     /** Test-only override: skips `makeSysOps(cfg)` in favor of an injected double (e.g. `DevSysOps`
      * built by the test, so it can inspect `.calls`). */
@@ -442,6 +448,9 @@ export async function buildApp(
     }),
   );
 
+  app.decorate('console', new ProjectConsole({ db: app.db, cfg, sysops: () => app.sysops, limits: { ...CONSOLE_LIMITS, ...deps.consoleLimits } }));
+  // Before the sockets themselves are closed, so each one is told why and its command is stopped.
+  app.addHook('preClose', () => { app.console.closeAll(); });
   app.decorate('previews', new Previews({ db: app.db, queue: app.queue, secretBox: app.secretBox, provision: () => app.provisionDeps() }));
 
   await app.register(secureSession, {
@@ -561,6 +570,7 @@ export async function buildApp(
   await app.register(runtimeRoutes);
   await app.register(projectRoutes);
   await app.register(previewRoutes);
+  await app.register(consoleRoutes);
   await app.register(deploymentRoutes);
   await app.register(dbConnectionRoutes);
   await app.register(databaseRoutes);

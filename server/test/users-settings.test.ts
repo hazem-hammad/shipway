@@ -161,6 +161,7 @@ describe('settings API', () => {
       cloudflare_zone_id: null,
       notify_webhook_url: null,
       notify_on_success: null,
+      terminal_enabled: false,
       github_app: { configured: false },
     });
 

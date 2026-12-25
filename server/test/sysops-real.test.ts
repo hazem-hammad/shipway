@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { execa } from 'execa';
+import { execa } from 'execa';
 import { AbortedError } from '../src/lib/aborted-error.js';
 import { RealSysOps } from '../src/sysops/real.js';
 
@@ -417,5 +417,50 @@ describe('certificates', () => {
       await expect(sysops.removeCert(bad)).rejects.toThrow(/Invalid domain name/);
     }
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('RealSysOps.projectRun', () => {
+  const RUN = { slug: 'shop', runtime: 'node:22', id: 'a1', release: 'current', sharedWritable: true, command: 'echo $SECRET', appDir: '/unused' };
+
+  /** Runs `script` where sudo would run the helper, and records every call. */
+  function fakeSudo(script: string) {
+    const calls: string[][] = [];
+    const run = ((file: string, args: string[], options: object) => {
+      calls.push([file, ...args]);
+      return execa('bash', ['-c', args[0] === 'systemctl' ? 'exit 0' : script], options);
+    }) as unknown as typeof execa;
+    return { sysops: new RealSysOps(run), calls };
+  }
+
+  it('hands the command over on stdin, never as an argument, and passes on what it prints', async () => {
+    const { sysops, calls } = fakeSudo('cat; echo oops >&2; exit 4');
+    let output = '';
+    const result = await sysops.projectRun(RUN, { signal: new AbortController().signal, onOutput: (text) => { output += text; } });
+    expect(result).toEqual({ exitCode: 4 });
+    expect(output).toBe('echo $SECREToops\n');
+    expect(calls).toEqual([['sudo', 'shipway-sysops', 'project-run', 'shop', 'node:22', 'a1', 'current', 'rw']]);
+  });
+
+  it('stops the unit, which systemd owns, when it is stopped', async () => {
+    const { sysops, calls } = fakeSudo('sleep 0.3; exit 143');
+    const controller = new AbortController();
+    const result = sysops.projectRun(RUN, { signal: controller.signal, onOutput: () => {} });
+    controller.abort();
+    expect(await result).toEqual({ exitCode: 143 });
+    expect(calls).toContainEqual(['sudo', 'systemctl', 'stop', 'shipway-run-shop-a1.service']);
+  });
+
+  it('says to update the helper when the server has an older one', async () => {
+    const { sysops } = fakeSudo('echo "shipway-sysops: unknown verb: project-run" >&2; exit 2');
+    await expect(sysops.projectRun(RUN, { signal: new AbortController().signal, onOutput: () => {} })).rejects.toThrow(/helper/);
+  });
+
+  it('refuses a shape the helper would not take', async () => {
+    const { sysops, calls } = fakeSudo('exit 0');
+    for (const wrong of [{ slug: '../x' }, { runtime: 'node:22;id' }, { id: 'A B' }, { release: '../../etc' }]) {
+      await expect(sysops.projectRun({ ...RUN, ...wrong }, { signal: new AbortController().signal, onOutput: () => {} })).rejects.toThrow(/Invalid/);
+    }
+    expect(calls).toEqual([]);
   });
 });
