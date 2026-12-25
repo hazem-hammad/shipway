@@ -15,6 +15,7 @@ import { buildOwnerApp, createAdmin, createMember, tmpDataDir } from './helpers.
 const FORBIDDEN_ADMIN = { error: 'requires admin' };
 
 class NoopDbAdmin implements DbAdmin {
+  async emptyDatabase(): Promise<void> {}
   async createDatabase(_target: DbAdminTarget, _name: string, _user: string, _password: string): Promise<void> {}
   async dropDatabase(_target: DbAdminTarget, _name: string, _user: string): Promise<void> {}
   async testConnection(_target: DbAdminTarget): Promise<void> {}

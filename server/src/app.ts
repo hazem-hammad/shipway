@@ -18,6 +18,7 @@ import { authenticateApiToken, bearerCredential, currentUserId, tokenRefusal } f
 import { SecretBox } from './lib/secretbox.js';
 import { auditRoutes } from './routes/audit.js';
 import { authRoutes } from './routes/auth.js';
+import { backupRoutes } from './routes/backups.js';
 import { cloudflareRoutes } from './routes/cloudflare.js';
 import { cronRoutes } from './routes/cron.js';
 import { databaseRoutes, servicesRoutes } from './routes/databases.js';
@@ -49,6 +50,7 @@ import { describeOutcome } from './services/notifybus.js';
 import { makeGitOps, type GitOps } from './services/git.js';
 import { GitHubService, resolveCloneUrl, type GithubAppConfig } from './services/github.js';
 import { DEFAULT_MAIL_TIMEOUT_MS } from './services/mailer.js';
+import { Backups, type BackupDeps } from './services/backups.js';
 import { checkLocalSite, folderBytes, startProjectWatch, type ProjectWatchDeps, type ProjectWatchHandle } from './services/projectwatch.js';
 import { startServiceWatch, type ServiceWatchHandle } from './services/servicewatch.js';
 import { makeSysOps, type SysOps } from './sysops/index.js';
@@ -97,6 +99,8 @@ declare module 'fastify' {
     /** The 60s service-status poller's handle (Task 4), or `undefined` when it isn't running — see
      * `buildApp`'s `deps.serviceWatch` for when that is. `app.close()` stops it via an `onClose` hook. */
     serviceWatch: ServiceWatchHandle | undefined;
+    /** Makes, keeps and puts back database backups. */
+    backups: Backups;
     /** Watches each project on this server and samples what it uses, or `undefined` when it isn't
      * running (tests that did not ask for it). */
     projectWatch: ProjectWatchHandle | undefined;
@@ -188,6 +192,9 @@ function loadOrCreateSessionKey(keyPath: string): Buffer {
 /** How often the service-status poller reads `SYSTEM_UNITS` in production (Task 4). */
 const SERVICE_WATCH_INTERVAL_MS = 60_000;
 
+/** How often planned database backups are looked for. */
+const BACKUP_INTERVAL_MS = 60_000;
+
 /** How often the audit-retention purge timer runs in production (Task 5, spec: "hourly timer + boot"). */
 const AUDIT_PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -226,6 +233,8 @@ export async function buildApp(
      * `intervalMs`, a fake `fetchImpl`) deterministically. In production this is never passed; the
      * poller always runs at `SERVICE_WATCH_INTERVAL_MS`. */
     serviceWatch?: { intervalMs: number };
+    /** Test-only: other parts for the database backups. The planned ones run only when `tick` is called. */
+    backups?: Partial<Pick<BackupDeps, 'now' | 'freeBytes'>>;
     /** Test-only: watches the projects under `NODE_ENV=test`, with these instead of the real ones. */
     projectWatch?: { intervalMs: number } & Partial<Pick<ProjectWatchDeps, 'checkSite' | 'diskUsage' | 'now' | 'mailTransportFactory'>>;
     /** Test-only override: starts the Task 5 hourly audit-retention purge timer at this interval
@@ -535,6 +544,7 @@ export async function buildApp(
   await app.register(deploymentRoutes);
   await app.register(dbConnectionRoutes);
   await app.register(databaseRoutes);
+  await app.register(backupRoutes);
   await app.register(servicesRoutes);
   await app.register(workerRoutes);
   await app.register(cronRoutes);
@@ -640,6 +650,9 @@ export async function buildApp(
         })
       : undefined,
   );
+  app.decorate('backups', new Backups({ db: app.db, cfg, secretBox: app.secretBox, dbAdmin: app.dbAdmin, fetchImpl, ...deps.backups }));
+  app.backups.recover();
+  if (process.env.NODE_ENV !== 'test') app.backups.start(BACKUP_INTERVAL_MS);
   app.decorate(
     'projectWatch',
     deps.projectWatch !== undefined || process.env.NODE_ENV !== 'test'
@@ -674,6 +687,7 @@ export async function buildApp(
   app.addHook('onClose', () => {
     app.serviceWatch?.stop();
     app.projectWatch?.stop();
+    app.backups.stop();
   });
 
   // Hourly audit-retention purge timer (Task 5): same test-gating shape as the service-status

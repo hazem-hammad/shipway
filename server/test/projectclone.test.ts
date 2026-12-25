@@ -39,6 +39,7 @@ const LOCAL_MYSQL_ADMIN_URL = 'mysql://shipway_admin:hunter2@127.0.0.1:3306';
 
 /** Records what was asked of the engine, and can be made to fail one specific step. */
 class FakeDbAdmin implements DbAdmin {
+  async emptyDatabase(): Promise<void> {}
   created: { target: DbAdminTarget; name: string; user: string; password: string }[] = [];
   dropped: { name: string; user: string }[] = [];
   dumps: { target: DbAdminTarget; database: string }[] = [];

@@ -40,7 +40,7 @@ export async function sendProjectAlert(deps: AlertDeps, projectId: number, alert
   const base = mainBaseDomain(deps.db);
   const link = base === null ? null : `https://ship.${base}/projects/${String(projectId)}${alert.page ? `/${alert.page}` : ''}`;
   const text = [
-    `${alert.good ? '[OK]' : '[DOWN]'} ${alert.title}`,
+    `${alert.good ? '[OK]' : alert.event === 'backup_failed' ? '[FAILED]' : '[DOWN]'} ${alert.title}`,
     '',
     `Project: ${project.name} (${project.slug})`,
     '',

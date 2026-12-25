@@ -93,6 +93,13 @@ export interface DbAdmin {
    * called something else — the whole point here, since a clone's database has a new name.
    */
   dumpSql(target: DbAdminTarget, database: string, sqlPath: string): Promise<void>;
+  /**
+   * Drops everything inside `database` and keeps the database itself, its user and its grants: what a
+   * restore starts from. Like `dumpSql`, it acts as the database's own user, so it can reach nothing
+   * else. Throws before dropping anything when something in it belongs to somebody else, since a
+   * restore over that would stop half way.
+   */
+  emptyDatabase(target: DbAdminTarget, database: string): Promise<void>;
 }
 
 /** Chars used for generated database passwords: letters + digits only (safe to embed unquoted in
@@ -320,6 +327,49 @@ class RealDbAdmin implements DbAdmin {
       await this.mysqlDump(target, database, sqlPath, parts);
     } else {
       await this.postgresDump(target, database, sqlPath, parts);
+    }
+  }
+
+  async emptyDatabase(target: DbAdminTarget, database: string): Promise<void> {
+    assertIdentifier(database, 'database name');
+    if (target.engine === 'mysql') {
+      await this.mysqlEmpty(target, database);
+    } else {
+      await this.postgresEmpty({ ...target, url: `${target.url}/${database}` });
+    }
+  }
+
+  private async mysqlEmpty(target: DbAdminTarget, database: string): Promise<void> {
+    const conn = await this.connect(target);
+    try {
+      const names = async (sql: string): Promise<Record<string, string>[]> => ((await conn.query(sql)) as [Record<string, string>[]])[0];
+      const quote = (name: string): string => `\`${database}\`.\`${name.replace(/`/g, '``')}\``;
+      const tables = await names(`SELECT TABLE_NAME AS name, TABLE_TYPE AS type FROM information_schema.TABLES WHERE TABLE_SCHEMA = '${database}'`);
+      const routines = await names(`SELECT ROUTINE_NAME AS name, ROUTINE_TYPE AS type FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '${database}'`);
+      // Off for this connection only: tables that point at each other have no order to drop them in.
+      await conn.query('SET FOREIGN_KEY_CHECKS = 0');
+      for (const { name, type } of tables) await conn.query(`DROP ${type === 'VIEW' ? 'VIEW' : 'TABLE'} IF EXISTS ${quote(name!)}`);
+      for (const { name, type } of routines) await conn.query(`DROP ${type === 'FUNCTION' ? 'FUNCTION' : 'PROCEDURE'} IF EXISTS ${quote(name!)}`);
+    } finally {
+      await conn.end();
+    }
+  }
+
+  private async postgresEmpty(target: DbAdminTarget): Promise<void> {
+    const conn = await this.connect(target);
+    try {
+      const foreign = (await conn.query(
+        `SELECT n.nspname || '.' || c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace ` +
+          `WHERE c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f') AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema' ` +
+          `AND pg_get_userbyid(c.relowner) <> current_user ` +
+          `AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e') LIMIT 3`,
+      )) as { rows: { name: string }[] };
+      if (foreign.rows.length > 0) {
+        throw new Error(`${foreign.rows.map((row) => row.name).join(', ')} belongs to another database user, so this database cannot be replaced as a whole`);
+      }
+      await conn.query('DROP OWNED BY CURRENT_USER CASCADE');
+    } finally {
+      await conn.end();
     }
   }
 

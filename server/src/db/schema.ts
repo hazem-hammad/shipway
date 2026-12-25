@@ -455,3 +455,54 @@ export const projectUsage = sqliteTable(
   },
   (table) => [index('project_usage_project_at_idx').on(table.projectId, table.at)],
 );
+
+/** One dump of one database. The row outlives the database, so its backups can still be found. */
+export const databaseBackups = sqliteTable(
+  'database_backups',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    databaseId: integer('database_id').references(() => databases.id, { onDelete: 'set null' }),
+    dbName: text('db_name').notNull(),
+    engine: text('engine', { enum: ['mysql', 'postgres'] }).notNull(),
+    /** `safety` is the one taken by itself before a restore. */
+    kind: text('kind', { enum: ['scheduled', 'manual', 'safety'] }).notNull(),
+    status: text('status', { enum: ['running', 'success', 'failed'] }).notNull(),
+    error: text('error'),
+    /** Name of the file in the backups folder. `NULL` until there is one. */
+    fileName: text('file_name'),
+    bytes: integer('bytes', { mode: 'number' }),
+    createdBy: text('created_by').notNull(),
+    startedAt: integer('started_at', { mode: 'number' }).notNull(),
+    finishedAt: integer('finished_at', { mode: 'number' }),
+  },
+  (table) => [index('database_backups_database_idx').on(table.databaseId)],
+);
+
+/** When a database is backed up by itself. No row is never. Times are the server's own. */
+export const databaseBackupSchedules = sqliteTable('database_backup_schedules', {
+  databaseId: integer('database_id')
+    .primaryKey()
+    .references(() => databases.id, { onDelete: 'cascade' }),
+  frequency: text('frequency', { enum: ['hourly', 'daily', 'weekly'] }).notNull(),
+  hour: integer('hour').notNull().default(3),
+  /** 0 is Sunday. */
+  weekday: integer('weekday').notNull().default(0),
+  keep: integer('keep').notNull().default(7),
+  /** The planned time that was last dealt with. */
+  lastSlotAt: integer('last_slot_at', { mode: 'number' }).notNull(),
+});
+
+export const databaseRestores = sqliteTable('database_restores', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  databaseId: integer('database_id')
+    .notNull()
+    .references(() => databases.id, { onDelete: 'cascade' }),
+  backupId: integer('backup_id').references(() => databaseBackups.id, { onDelete: 'set null' }),
+  safetyBackupId: integer('safety_backup_id').references(() => databaseBackups.id, { onDelete: 'set null' }),
+  /** `put_back`: it failed, and the database is as it was before. */
+  status: text('status', { enum: ['running', 'success', 'put_back', 'failed'] }).notNull(),
+  error: text('error'),
+  createdBy: text('created_by').notNull(),
+  startedAt: integer('started_at', { mode: 'number' }).notNull(),
+  finishedAt: integer('finished_at', { mode: 'number' }),
+});

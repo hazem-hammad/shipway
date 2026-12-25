@@ -49,6 +49,7 @@ type FakeCall =
  * identical otherwise.
  */
 class FakeDbAdmin implements DbAdmin {
+  async emptyDatabase(): Promise<void> {}
   calls: FakeCall[] = [];
   targets: DbAdminTarget[] = [];
   tested: DbAdminTarget[] = [];

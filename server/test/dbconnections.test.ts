@@ -49,6 +49,7 @@ const RDS = {
 };
 
 class FakeDbAdmin implements DbAdmin {
+  async emptyDatabase(): Promise<void> {}
   created: { target: DbAdminTarget; name: string; user: string }[] = [];
   dropped: { target: DbAdminTarget; name: string }[] = [];
   tested: DbAdminTarget[] = [];

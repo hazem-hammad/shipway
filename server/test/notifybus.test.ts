@@ -82,7 +82,7 @@ function fakeMail(failFor: string[] = []): { factory: () => MailTransport; sent:
 
 describe('EVENTS', () => {
   it('covers exactly the four deploy events — the host-wide service events are gone', () => {
-    expect(EVENT_KEYS).toEqual(['deploy_failed', 'deploy_succeeded', 'deploy_canceled', 'deploy_rolled_back', 'project_down', 'project_recovered']);
+    expect(EVENT_KEYS).toEqual(['deploy_failed', 'deploy_succeeded', 'deploy_canceled', 'deploy_rolled_back', 'project_down', 'project_recovered', 'backup_failed']);
     expect(Object.keys(EVENTS)).not.toContain('service_down');
     expect(Object.keys(EVENTS)).not.toContain('service_recovered');
   });
@@ -95,7 +95,7 @@ describe('EVENTS', () => {
   });
 
   it('defaults a new project to every event except a successful deploy', () => {
-    expect(DEFAULT_SUBSCRIBED_EVENTS).toEqual(['deploy_failed', 'deploy_canceled', 'deploy_rolled_back', 'project_down', 'project_recovered']);
+    expect(DEFAULT_SUBSCRIBED_EVENTS).toEqual(['deploy_failed', 'deploy_canceled', 'deploy_rolled_back', 'project_down', 'project_recovered', 'backup_failed']);
     expect(DEFAULT_SUBSCRIBED_EVENTS).not.toContain('deploy_succeeded');
   });
 });
