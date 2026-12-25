@@ -15,6 +15,7 @@
  * existing release directory.
  */
 import { eq } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import { connect } from 'node:net';
 import * as path from 'node:path';
@@ -28,6 +29,7 @@ import { mainHost } from '../services/addresses.js';
 import type { SecretBox } from '../lib/secretbox.js';
 import type { GitOps } from '../services/git.js';
 import { restartRuntime, restartWorkers, writeSharedEnv } from '../services/envapply.js';
+import { parseEnvContent, shellQuote, withEnv } from '../lib/shellenv.js';
 import { nodeBinDir, phpBinDir } from '../services/provisioner.js';
 import type { SysOps } from '../sysops/types.js';
 import { unitNames } from '../system/templates.js';
@@ -218,37 +220,6 @@ function writeReleaseEnv(deps: PipelineDeps, project: ProjectRow, _projectDir: s
   replaceSymlink(path.join(releaseDir, '.env'), envPath);
 }
 
-/** Matches a `KEY=value` line; leading whitespace allowed, comments never match. */
-const ENV_LINE_RE = /^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$/;
-
-/**
- * Simple line parser for the release's final `.env` content: splits `KEY=value` pairs (comments
- * and non-matching lines ignored) and strips a single layer of surrounding quotes, unescaping
- * `\"`/`\\` inside a double-quoted value (the inverse of `envfile.ts`'s `formatAssignment`).
- */
-function parseEnvContent(content: string): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const rawLine of content.split('\n')) {
-    const line = rawLine.trim();
-    if (line === '' || line.startsWith('#')) {
-      continue;
-    }
-    const match = ENV_LINE_RE.exec(line);
-    if (!match) {
-      continue;
-    }
-    const key = match[1] as string;
-    let value = match[2] as string;
-    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
-      value = value.slice(1, -1).replace(/\\(["\\])/g, '$1');
-    } else if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
-      value = value.slice(1, -1);
-    }
-    result[key] = value;
-  }
-  return result;
-}
-
 /**
  * Builds the environment for `runShell`: `process.env` (minus `NODE_ENV`, see below), with `PATH`
  * prefixed by the project's node bin dir for node-like projects or its php version's shim dir for
@@ -305,9 +276,71 @@ function buildShellEnvFromRelease(cfg: Config, project: ProjectRow, releaseDir: 
   return buildShellEnv(cfg, project, readReleaseEnvContent(releaseDir));
 }
 
+/**
+ * Runs a preview's script where it can reach nothing but its own release: a pull request's code was
+ * not merged by anybody yet, and `runShell` runs beside every other project's settings. It gets the
+ * preview's own settings, and nothing of this process's environment.
+ */
+async function runClosedOff(
+  deps: PipelineDeps,
+  project: ProjectRow,
+  script: string,
+  releaseDir: string,
+  signal: AbortSignal,
+  onLine: (line: string) => void,
+): Promise<{ exitCode: number }> {
+  const env = parseEnvContent(readReleaseEnvContent(releaseDir));
+  if (project.port !== null) env.PORT = String(project.port);
+  let rest = '';
+  const result = await deps.sysops.projectRun(
+    {
+      slug: project.slug,
+      runtime: project.nodeVersion ? `node:${project.nodeVersion}` : 'none',
+      id: `build${randomBytes(4).toString('hex')}`,
+      release: `releases/${path.basename(releaseDir)}`,
+      sharedWritable: false,
+      command: withEnv(script, env),
+      appDir: path.join(deps.cfg.appsDir, project.slug),
+    },
+    {
+      signal,
+      onOutput: (text) => {
+        const lines = (rest + text).split('\n');
+        rest = lines.pop() ?? '';
+        for (const line of lines) onLine(line);
+      },
+    },
+  );
+  if (rest !== '') onLine(rest);
+  return result;
+}
+
+/** A link in a preview's release that leads out of it, or `null`. nginx would follow it. */
+export function linkLeavingRelease(releaseDir: string): string | null {
+  const root = fs.realpathSync(releaseDir);
+  const inside = (target: string): boolean => target === root || target.startsWith(root + path.sep);
+  const folders = [root];
+  for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory()) folders.push(full);
+      if (!entry.isSymbolicLink() || full === path.join(root, '.env')) continue;
+      let target: string;
+      try {
+        target = fs.realpathSync(full);
+      } catch {
+        target = path.resolve(folder, fs.readlinkSync(full)); // leads nowhere yet
+      }
+      if (!inside(target)) return path.relative(root, full);
+    }
+  }
+  return null;
+}
+
 /** Runs `script` (a no-op if empty/null) via `deps.runShell`; throws `StageError(stage, ...)` on a non-zero exit. */
 async function runScript(
   deps: PipelineDeps,
+  project: ProjectRow,
   stage: string,
   script: string | null,
   cwd: string,
@@ -318,7 +351,11 @@ async function runScript(
   if (!script) {
     return;
   }
-  const { exitCode } = await deps.runShell(script, { cwd, env, signal, onOutput: (s) => { logger.line(s); } });
+  const onOutput = (line: string): void => { logger.line(line); };
+  const { exitCode } =
+    project.previewOf === null
+      ? await deps.runShell(script, { cwd, env, signal, onOutput })
+      : await runClosedOff(deps, project, script, cwd, signal, onOutput);
   if (exitCode !== 0) {
     throw new StageError(stage, `${stage} script exited with code ${String(exitCode)}`);
   }
@@ -342,16 +379,6 @@ const DEPLOY_USER = 'deployer';
 /** Laravel compiles its package/service manifests here, and writes them at runtime if a deploy
  * didn't. Relative to the release, not shared: it is per-release build output. */
 const PHP_RUNTIME_WRITE_PATHS = ['bootstrap/cache'];
-
-/**
- * Wraps `value` in single quotes for a POSIX shell, escaping any single quote it contains as
- * `'\''` (close, escaped literal, reopen). A shared path is whatever the project's settings say —
- * `sharedPaths` is a free-form string array — so it reaches the command below unvalidated, and
- * naive quoting would break on a name as ordinary as `it's`.
- */
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
 
 /**
  * Gives both users that write into a PHP app at runtime — php-fpm's `www-data` and Shipway's own
@@ -748,12 +775,17 @@ async function runBuildPhase(
 
     logger.section('pre_deploy');
     checkAborted(signal);
-    await runScript(deps, 'pre_deploy', project.preDeployScript, releaseDir, shellEnv, signal, logger);
+    await runScript(deps, project, 'pre_deploy', project.preDeployScript, releaseDir, shellEnv, signal, logger);
 
     logger.section('build');
     checkAborted(signal);
-    await runScript(deps, 'install', project.installCmd, releaseDir, shellEnv, signal, logger);
-    await runScript(deps, 'build', project.buildCmd, releaseDir, shellEnv, signal, logger);
+    await runScript(deps, project, 'install', project.installCmd, releaseDir, shellEnv, signal, logger);
+    await runScript(deps, project, 'build', project.buildCmd, releaseDir, shellEnv, signal, logger);
+
+    if (project.previewOf !== null) {
+      const link = linkLeavingRelease(releaseDir);
+      if (link !== null) throw new StageError('build', `the link ${link} leads out of the release, which a preview may not have`);
+    }
 
     // After the build, so it covers everything the build just wrote, and before activate, so the
     // first request to reach the new release already has somewhere to write.
@@ -908,7 +940,7 @@ async function runPostActivate(
   try {
     logger.section('post_deploy');
     const shellEnv = buildShellEnvFromRelease(deps.cfg, project, releaseDir);
-    await runScript(deps, 'post_deploy', project.postDeployScript, releaseDir, shellEnv, signal, logger);
+    await runScript(deps, project, 'post_deploy', project.postDeployScript, releaseDir, shellEnv, signal, logger);
   } catch (err) {
     result = 'failed';
     failureMessage = errMessage(err);

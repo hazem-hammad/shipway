@@ -11,7 +11,7 @@
  *    points somewhere else says nothing about this server.
  *  - An open outage is a row in `project_alerts`, so restarting Shipway repeats no alert.
  */
-import { and, eq, inArray, lt } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt } from 'drizzle-orm';
 import { execa } from 'execa';
 import * as https from 'node:https';
 import * as path from 'node:path';
@@ -262,7 +262,8 @@ export function startProjectWatch(deps: ProjectWatchDeps): ProjectWatchHandle {
   }
 
   async function pass(): Promise<void> {
-    const here = deps.db.select().from(projects).all().filter((project) => isHere(deps.cfg, project));
+    // Not the previews: a pull request that does not run is not an outage.
+    const here = deps.db.select().from(projects).where(isNull(projects.previewOf)).all().filter((project) => isHere(deps.cfg, project));
     const workerRows = deps.db.select().from(workers).all();
 
     /** Which units make up each part of each project. */

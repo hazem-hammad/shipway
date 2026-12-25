@@ -1,7 +1,8 @@
 import { execa } from 'execa';
+import { StringDecoder } from 'node:string_decoder';
 import { AbortedError } from '../lib/aborted-error.js';
-import { assertDomainName, assertReadableUnit, assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
-import type { SysOps, UnitAction, UnitHealth, UnitState, UnitStatus } from './types.js';
+import { assertDomainName, assertProjectRun, assertReadableUnit, assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
+import type { ProjectRun, SysOps, UnitAction, UnitHealth, UnitState, UnitStatus } from './types.js';
 
 const PHP_VERSION_RE = /^8\.[0-9]+$/;
 const MIN_JOURNAL_LINES = 1;
@@ -10,6 +11,11 @@ const MAX_JOURNAL_LINES = 1000;
 /** SIGKILL escalation delay if a `signal`-aborted restart's process group doesn't exit promptly
  * after the SIGTERM `cancelSignal` sends — mirrors `deploy/runshell.ts`/`services/git.ts`. */
 const CANCEL_FORCE_KILL_DELAY_MS = 5000;
+
+/** What a command that was stopped from outside answers with, as a shell would for SIGTERM. */
+const STOPPED_EXIT_CODE = 143;
+
+const OLD_HELPER = "this server's root helper is older than Shipway: install setup/shipway-sysops to /usr/local/bin as root (see DEPLOYMENT.md), then retry";
 
 /** certbot waits 30 s for DNS and may queue behind a renewal. */
 const CERT_TIMEOUT_MS = 5 * 60_000;
@@ -67,7 +73,7 @@ export function parseUnitStates(units: readonly string[], stdout: string): Map<s
 export function certFailure(output: string, secret?: string): string {
   const clean = secret ? output.split(secret).join('[redacted]') : output;
   if (/unknown verb/i.test(clean)) {
-    return "this server's root helper is older than Shipway: install setup/shipway-sysops to /usr/local/bin as root (see DEPLOYMENT.md), then retry";
+    return OLD_HELPER;
   }
   const lines = clean
     .split('\n')
@@ -229,6 +235,42 @@ export class RealSysOps implements SysOps {
       return result.exitCode === 0 && !Number.isNaN(end) ? end : null;
     } catch {
       return null;
+    }
+  }
+
+  async projectRun(run: ProjectRun, opts: { signal: AbortSignal; onOutput: (text: string) => void }): Promise<{ exitCode: number }> {
+    assertProjectRun(run);
+    if (opts.signal.aborted) return { exitCode: STOPPED_EXIT_CODE };
+    const unit = `shipway-run-${run.slug}-${run.id}`;
+    // The command goes on stdin: an argument would be visible to every user on the machine.
+    const subprocess = this.run('sudo', ['shipway-sysops', 'project-run', run.slug, run.runtime, run.id, run.release, run.sharedWritable ? 'rw' : 'ro'], {
+      input: run.command,
+      all: true,
+      buffer: false,
+      reject: false,
+    });
+    const decoder = new StringDecoder('utf8');
+    let start = '';
+    subprocess.all.on('data', (chunk: Buffer) => {
+      const text = decoder.write(chunk);
+      if (start.length < 500) start += text;
+      if (text !== '') opts.onOutput(text);
+    });
+    // Ending sudo would leave the unit running: systemd owns it, so systemd stops it. Asked again until
+    // it is over, for a unit that did not exist yet the first time.
+    let again: NodeJS.Timeout | undefined;
+    const stop = (): void => {
+      void this.run('sudo', ['systemctl', 'stop', `${unit}.service`], { reject: false });
+      again ??= setInterval(stop, 2000);
+    };
+    opts.signal.addEventListener('abort', stop, { once: true });
+    try {
+      const { exitCode } = await subprocess;
+      if (exitCode === 2 && /unknown verb: project-run/.test(start)) throw new Error(OLD_HELPER);
+      return { exitCode: exitCode ?? STOPPED_EXIT_CODE };
+    } finally {
+      opts.signal.removeEventListener('abort', stop);
+      clearInterval(again);
     }
   }
 

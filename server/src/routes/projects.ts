@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { ShipwayDb } from '../db/index.js';
@@ -295,7 +295,7 @@ function defaultsForType(type: ProjectType): ProjectDefaults {
  * instead of being handed the hash to crack offline.
  */
 function toPublicProject(db: ShipwayDb, project: ProjectRow) {
-  const { envEncrypted, smtpConfigEncrypted, authHash, deployHookHash, options, ...rest } = project;
+  const { envEncrypted, previewEnvEncrypted, smtpConfigEncrypted, authHash, deployHookHash, options, ...rest } = project;
   const domain = mainHost(db, project);
   return {
     ...rest,
@@ -395,6 +395,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     const all = app.db
       .select()
       .from(projects)
+      .where(isNull(projects.previewOf)) // each project's page lists its own
       .all()
       .filter((project) => allowed === null || allowed.has(project.id));
 
@@ -867,9 +868,10 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(409).send({ error: 'one of its domains is being set up; wait for it to finish, then delete the project' });
     }
 
+    const actor = getActor(app.db, request.session.get('userId'));
+    await app.previews.removeNow(id, actor);
     const result = await deprovisionProject(deps(), id);
 
-    const actor = getActor(app.db, request.session.get('userId'));
     recordAudit(app.db, {
       ...actor,
       action: 'project.delete',

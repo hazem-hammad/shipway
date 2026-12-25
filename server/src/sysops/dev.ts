@@ -1,7 +1,8 @@
+import { execa } from 'execa';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { SYSTEM_UNITS, assertDomainName, assertReadableUnit, assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
-import type { SysOps, UnitAction, UnitHealth, UnitState, UnitStatus } from './types.js';
+import { SYSTEM_UNITS, assertDomainName, assertProjectRun, assertReadableUnit, assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
+import type { ProjectRun, SysOps, UnitAction, UnitHealth, UnitState, UnitStatus } from './types.js';
 
 /**
  * DevSysOps sandboxes every operation under `rootDir` instead of touching
@@ -87,6 +88,27 @@ export class DevSysOps implements SysOps {
         ];
       }),
     );
+  }
+
+  /** Really runs it, in the release's folder, and closes nothing off: dev mode is one's own machine. */
+  async projectRun(run: ProjectRun, opts: { signal: AbortSignal; onOutput: (text: string) => void }): Promise<{ exitCode: number }> {
+    assertProjectRun(run);
+    this.calls.push(`projectRun ${run.slug} ${run.runtime} ${run.release} ${run.sharedWritable ? 'rw' : 'ro'}`);
+    const subprocess = execa('bash', ['-c', run.command], {
+      cwd: path.join(run.appDir, run.release),
+      cancelSignal: opts.signal,
+      all: true,
+      buffer: false,
+      reject: false,
+      stdin: 'ignore',
+      killDescendants: true,
+      forceKillAfterDelay: 1000,
+    });
+    subprocess.all.on('data', (chunk: Buffer) => {
+      opts.onOutput(chunk.toString('utf8'));
+    });
+    const { exitCode } = await subprocess;
+    return { exitCode: exitCode ?? 143 };
   }
 
   async systemUnitStatus(unit: string): Promise<UnitStatus> {

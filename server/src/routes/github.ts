@@ -122,8 +122,8 @@ export async function githubRoutes(
       hook_attributes: { url: `${baseUrl}/api/webhooks/github` },
       redirect_url: `${baseUrl}/api/setup/github/callback`,
       public: false,
-      default_permissions: { contents: 'read', metadata: 'read' },
-      default_events: ['push'],
+      default_permissions: { contents: 'read', metadata: 'read', pull_requests: 'read' },
+      default_events: ['push', 'pull_request'],
     };
 
     // Without `org` this posts to the *personal* app-creation endpoint, which always yields a

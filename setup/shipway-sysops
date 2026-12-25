@@ -39,6 +39,15 @@
 #                          any nginx file still names it.
 #   cert-expiry <name>     Prints when a certificate ends.
 #
+#   project-run <slug> <none|node:V|php:V> <id> <current|releases/NAME> <rw|ro>
+#                          Runs the command read from stdin for one project, as
+#                          `deployer` and never as root, closed off from the
+#                          rest of the server: of /var/deploy it sees only that
+#                          project's one release and its shared folder (rw or
+#                          ro), and it sees no other process. The transient unit
+#                          is shipway-run-<slug>-<id>. The command's own exit
+#                          code is passed on.
+#
 # <dest> must match one of:
 #   /etc/nginx/sites-available/shipway-<slug>.conf
 #   /etc/nginx/sites-enabled/shipway-<slug>.conf
@@ -74,6 +83,13 @@ readonly ACME_WEBROOT=/var/lib/shipway-acme
 # marker (the main domain's, or one somebody made by hand) is never removed by this script.
 readonly CERT_STATE=/root/.secrets/shipway-certs
 
+# The project-run verb. Same shapes as server/src/system/templates.ts and server/src/sysops/types.ts.
+readonly APPS_DIR=/var/deploy/apps
+readonly SLUG_RE='^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$'
+readonly RUNTIME_RE='^(none|node:[0-9]{1,3}|php:[0-9]\.[0-9]{1,2})$'
+readonly RUN_ID_RE='^[a-z0-9]{1,24}$'
+readonly RELEASE_RE='^releases/[0-9]{8}_[0-9]{6}$'
+
 usage() {
   echo "usage: shipway-sysops install-file <dest>   (content read from stdin)" >&2
   echo "       shipway-sysops remove-file <dest>" >&2
@@ -82,6 +98,7 @@ usage() {
   echo "       shipway-sysops cert-host <host> <email>" >&2
   echo "       shipway-sysops cert-remove <name>" >&2
   echo "       shipway-sysops cert-expiry <name>" >&2
+  echo "       shipway-sysops project-run <slug> <none|node:V|php:V> <id> <current|releases/NAME> <rw|ro>   (command read from stdin)" >&2
 }
 
 # Exits 2 (with a message on stderr) unless $1 matches the nginx-vhost or
@@ -212,6 +229,79 @@ cert_expiry() {
   openssl x509 -enddate -noout -in "/etc/letsencrypt/live/$1/fullchain.pem"
 }
 
+# What runs inside the sandbox before the project's command. It looks at the sandbox from the inside
+# and runs nothing (exit 97) when the server did not close it, whatever the reason. Expanded by the
+# shell in there, not here and not by systemd: it holds no ${...} and is never a lone $NAME.
+# shellcheck disable=SC2016
+readonly SANDBOX_GUARD='
+if [ "$(id -un)" != deployer ] || [ "$(ls -A /var/deploy)" != apps ] || [ "$(ls -A /var/deploy/apps)" != "$SHIPWAY_SLUG" ] \
+  || [ -r /var/lib/shipway/secret.key ] || [ "$(ps -e -o pid= | wc -l)" -gt 8 ] \
+  || ! touch .shipway-run; then
+  echo "shipway-sysops: this server did not close the sandbox, so nothing was run" >&2
+  exit 97
+fi
+rm -f .shipway-run
+command=$SHIPWAY_COMMAND
+unset SHIPWAY_COMMAND SHIPWAY_SLUG
+eval "$command"'
+
+project_run() {
+  local slug="$1" runtime="$2" id="$3" release="$4" shared="$5"
+  if [[ ! "$slug" =~ $SLUG_RE || ! "$runtime" =~ $RUNTIME_RE || ! "$id" =~ $RUN_ID_RE || ! "$shared" =~ ^r[ow]$ ]]; then
+    echo "shipway-sysops: invalid project-run arguments" >&2
+    exit 2
+  fi
+
+  local app="$APPS_DIR/$slug"
+  if [[ "$release" == current ]]; then
+    release="$(readlink -- "$app/current" || true)"
+    release="${release#"$app/"}"
+  fi
+  # A link in place of the folder would open whatever it points at.
+  if [[ ! "$release" =~ $RELEASE_RE || -L "$app" || -L "$app/releases" || -L "$app/$release" || ! -d "$app/$release" || -L "$app/shared" || ! -d "$app/shared" ]]; then
+    echo "shipway-sysops: $slug has no such release" >&2
+    exit 2
+  fi
+
+  local bin=/usr/local/bin:/usr/bin:/bin first=''
+  case "$runtime" in
+    node:*) first="/opt/node/${runtime#node:}/bin:" ;;
+    php:*) first="/opt/php/${runtime#php:}/bin:" ;;
+  esac
+
+  # Handed over by name: an argument would show the command to every user of the server.
+  local command
+  command="$(cat)"
+  if [[ ${#command} -gt 100000 ]]; then
+    echo "shipway-sysops: the command and its settings are too long" >&2
+    exit 2
+  fi
+  printf -v SHIPWAY_COMMAND 'export PATH=%s HOME=/tmp COMPOSER_HOME=/tmp/composer\n%s' "$first$bin" "$command"
+  export SHIPWAY_COMMAND
+
+  local shared_bind=BindReadOnlyPaths
+  if [[ "$shared" == rw ]]; then shared_bind=BindPaths; fi
+
+  # The project's settings are part of the command and are never given to systemd (EnvironmentFile): it
+  # would hand them to unshare and setpriv, which start as root and would obey an LD_PRELOAD.
+  #
+  # Root only builds the walls. The command itself starts below setpriv: as deployer, with no groups,
+  # no capabilities and no way back (no-new-privs also ends sudo), in a process list of its own.
+  exec systemd-run --quiet --pipe --wait --collect --unit="shipway-run-$slug-$id" \
+    --setenv=SHIPWAY_COMMAND --setenv=SHIPWAY_SLUG="$slug" --setenv=PATH="$bin" --setenv=LANG=C.UTF-8 \
+    -p "WorkingDirectory=$app/$release" \
+    -p "TemporaryFileSystem=/var/deploy:ro" \
+    -p "BindPaths=$app/$release" \
+    -p "$shared_bind=$app/shared" \
+    -p "InaccessiblePaths=-/var/lib/shipway -/opt/shipway -/opt/pgadmin -/etc/letsencrypt -/etc/nginx/shipway-auth -/etc/sudoers.d -/run/php -/run/dbus -/run/user -/var/spool/cron" \
+    -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes -p PrivateIPC=yes \
+    -p ProtectKernelTunables=yes -p ProtectKernelModules=yes -p ProtectControlGroups=yes \
+    -p MemoryMax=4G -p MemorySwapMax=0 -p TasksMax=1024 -p CPUWeight=50 -p RuntimeMaxSec=3600 -p TimeoutStopSec=5 \
+    /usr/bin/unshare --pid --fork --kill-child --mount-proc \
+    /usr/bin/setpriv --reuid=deployer --regid=deployer --clear-groups --no-new-privs --bounding-set=-all --inh-caps=-all \
+    /bin/bash -c "$SANDBOX_GUARD"
+}
+
 if [[ $# -lt 1 ]]; then
   usage
   exit 2
@@ -259,6 +349,13 @@ case "$verb" in
     else
       cert_expiry "$2"
     fi
+    ;;
+  project-run)
+    if [[ $# -ne 6 ]]; then
+      usage
+      exit 2
+    fi
+    project_run "$2" "$3" "$4" "$5" "$6"
     ;;
   *)
     echo "shipway-sysops: unknown verb: $verb" >&2

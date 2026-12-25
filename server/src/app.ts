@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import secureSession from '@fastify/secure-session';
@@ -8,6 +9,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Config } from './config.js';
 import { openDb, type ShipwayDb } from './db/index.js';
+import { projects } from './db/schema.js';
 import { getSetting } from './db/settings.js';
 import { DeployQueue, type DeployQueueDeps } from './deploy/queue.js';
 import type { DeployLogger } from './deploy/logger.js';
@@ -31,6 +33,7 @@ import { mailRoutes } from './routes/mail.js';
 import { projectNotificationRoutes } from './routes/projectnotifications.js';
 import { overviewRoutes } from './routes/overview.js';
 import { folderRoutes } from './routes/folders.js';
+import { previewRoutes } from './routes/previews.js';
 import { projectRoutes } from './routes/projects.js';
 import { runtimeRoutes } from './routes/runtime.js';
 import { serverRoutes } from './routes/server.js';
@@ -51,6 +54,7 @@ import { makeGitOps, type GitOps } from './services/git.js';
 import { GitHubService, resolveCloneUrl, type GithubAppConfig } from './services/github.js';
 import { DEFAULT_MAIL_TIMEOUT_MS } from './services/mailer.js';
 import { Backups, type BackupDeps } from './services/backups.js';
+import { Previews } from './services/previews.js';
 import { checkLocalSite, folderBytes, startProjectWatch, type ProjectWatchDeps, type ProjectWatchHandle } from './services/projectwatch.js';
 import { startServiceWatch, type ServiceWatchHandle } from './services/servicewatch.js';
 import { makeSysOps, type SysOps } from './sysops/index.js';
@@ -91,6 +95,8 @@ declare module 'fastify' {
     mailSendTimeoutMs: number;
     /** Schedules and tracks deploy/rollback jobs; wired to `runDeploy` in `buildApp`. */
     queue: DeployQueue;
+    /** Makes and removes the previews of pull requests. */
+    previews: Previews;
     /** Provisions/deprovisions MySQL/Postgres databases; backed by `mysql_admin_url`/`postgres_admin_url` settings. */
     dbAdmin: DbAdmin;
     /** Git plumbing (mirror fetch, release export, remote branch listing). Shared by the deploy
@@ -436,6 +442,8 @@ export async function buildApp(
     }),
   );
 
+  app.decorate('previews', new Previews({ db: app.db, queue: app.queue, secretBox: app.secretBox, provision: () => app.provisionDeps() }));
+
   await app.register(secureSession, {
     cookieName: 'shipway',
     key: loadOrCreateSessionKey(cfg.sessionKeyPath),
@@ -525,6 +533,17 @@ export async function buildApp(
     }
   });
 
+  // A preview follows its project and its pull request. What it may be asked is to deploy again and to
+  // start or stop; everything else is set on the project.
+  app.addHook('onRequest', async (request, reply) => {
+    const route = request.routeOptions.url ?? '';
+    if (reply.sent || request.method === 'GET' || !/^\/api\/projects\/:id(?:\/|$)/.test(route)) return;
+    if (route === '/api/projects/:id/deploy' || route === '/api/projects/:id/process/:action') return;
+    const { id } = request.params as { id: string };
+    const project = app.db.select({ previewOf: projects.previewOf }).from(projects).where(eq(projects.id, Number(id))).get();
+    if (project && project.previewOf !== null) reply.code(409).send({ error: 'this is a preview of a pull request: change it on its project' });
+  });
+
   app.get('/api/health', async () => {
     return { status: 'ok' };
   });
@@ -541,6 +560,7 @@ export async function buildApp(
   await app.register(domainRoutes);
   await app.register(runtimeRoutes);
   await app.register(projectRoutes);
+  await app.register(previewRoutes);
   await app.register(deploymentRoutes);
   await app.register(dbConnectionRoutes);
   await app.register(databaseRoutes);
@@ -703,6 +723,7 @@ export async function buildApp(
   // Re-queues rows left `queued`/`running` by a previous process (e.g. a restart) — must run after
   // every route is registered, since it can start deploys immediately via the queue's `run`.
   app.queue.recoverOnBoot();
+  app.previews.recover();
 
   return app;
 }

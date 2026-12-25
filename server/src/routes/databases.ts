@@ -47,6 +47,9 @@ const createDatabaseSchema = z
 
 const deleteBodySchema = z.object({ confirmName: z.string() });
 
+/** What belongs to a preview is dropped with it, when the pull request closes. */
+const PREVIEW_KEEPS_NO_DATABASE = "a preview cannot have a database of its own: write the one it should use in the project's preview settings";
+
 const injectBodySchema = z.object({ projectId: z.number().int() });
 
 /**
@@ -233,7 +236,7 @@ export async function databaseRoutes(app: FastifyInstance): Promise<void> {
     }
 
     if (projectId !== undefined) {
-      const project = app.db.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).get();
+      const project = app.db.select({ id: projects.id, previewOf: projects.previewOf }).from(projects).where(eq(projects.id, projectId)).get();
       if (!project) {
         return reply.code(404).send({ error: 'project not found' });
       }
@@ -241,6 +244,7 @@ export async function databaseRoutes(app: FastifyInstance): Promise<void> {
       if (!canAccessProject(app.db, request.session.get('userId'), projectId)) {
         return reply.code(404).send({ error: 'project not found' });
       }
+      if (project.previewOf !== null) return reply.code(409).send({ error: PREVIEW_KEEPS_NO_DATABASE });
     } else if (accessibleProjectIds(app.db, request.session.get('userId')) !== null) {
       // A scoped member can't see an unattached database once it exists (see `canAccessDatabase`),
       // so creating one would hand them a database — and a live role on a real server — that
@@ -433,13 +437,14 @@ export async function databaseRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const project = app.db
-      .select({ id: projects.id, envEncrypted: projects.envEncrypted })
+      .select({ id: projects.id, envEncrypted: projects.envEncrypted, previewOf: projects.previewOf })
       .from(projects)
       .where(eq(projects.id, bodyParsed.data.projectId))
       .get();
     if (!project) {
       return reply.code(404).send({ error: 'project not found' });
     }
+    if (project.previewOf !== null) return reply.code(409).send({ error: PREVIEW_KEEPS_NO_DATABASE });
 
     const currentEnv = project.envEncrypted ? app.secretBox.decrypt(project.envEncrypted) : '';
     const password = app.secretBox.decrypt(dbRow.passwordEncrypted);

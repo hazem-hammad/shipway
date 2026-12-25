@@ -43,7 +43,10 @@ export function accessibleProjectIds(db: ShipwayDb, userId: number | undefined):
   if (roleAtLeast(user.role, 'admin') || user.projectAccess === 'all') return null;
 
   const rows = db.select({ projectId: projectMembers.projectId }).from(projectMembers).where(eq(projectMembers.userId, userId)).all();
-  return new Set(rows.map((row) => row.projectId));
+  const granted = rows.map((row) => row.projectId);
+  // Who may open a project may open the previews of its pull requests.
+  const previews = granted.length === 0 ? [] : db.select({ id: projects.id }).from(projects).where(inArray(projects.previewOf, granted)).all();
+  return new Set([...granted, ...previews.map((row) => row.id)]);
 }
 
 /** Convenience over `accessibleProjectIds` for a single project. */

@@ -156,6 +156,11 @@ export class DeployQueue {
     this.markCanceled(deploymentId);
   }
 
+  /** Whether this project has a deployment running or waiting to. */
+  isBusy(projectId: number): boolean {
+    return this.isProjectRunning(projectId) || this.queue.some((item) => item.projectId === projectId);
+  }
+
   /** True from the moment `cancel()` aborts a *running* deployment's signal until that run settles
    * (success/failed/canceled) — see the class doc comment. Always `false` for a deployment that
    * isn't currently running (queued, or already terminal). */

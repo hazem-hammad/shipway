@@ -33,7 +33,42 @@ export interface UnitState {
  * helper `shipway-sysops`; `DevSysOps` sandboxes everything under a
  * directory for dev mode and tests.
  */
+/** One command for one project, closed off from the rest of the server. See `SysOps.projectRun`. */
+export interface ProjectRun {
+  slug: string;
+  /** Which version comes first on `PATH`: `none`, `node:22` or `php:8.3`. */
+  runtime: string;
+  /** Names the run among the project's others. Lowercase letters and digits, at most 24. */
+  id: string;
+  /** `current`, or `releases/<name>`. The command starts there and may write there. */
+  release: string;
+  /** Whether it may write to the project's shared folder. */
+  sharedWritable: boolean;
+  /** Bash. Its settings are part of it: nothing else is handed over. */
+  command: string;
+  /** The project's own folder. Only the dev version needs it. */
+  appDir: string;
+}
+
+const RUN_RUNTIME_RE = /^(?:none|node:\d{1,3}|php:\d\.\d{1,2})$/;
+const RUN_ID_RE = /^[a-z0-9]{1,24}$/;
+const RUN_RELEASE_RE = /^(?:current|releases\/\d{8}_\d{6})$/;
+
+/** The root helper checks the same shapes again. */
+export function assertProjectRun(run: ProjectRun): void {
+  if (!/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(run.slug)) throw new Error(`Invalid project slug: ${run.slug}`);
+  if (!RUN_RUNTIME_RE.test(run.runtime)) throw new Error(`Invalid runtime: ${run.runtime}`);
+  if (!RUN_ID_RE.test(run.id)) throw new Error(`Invalid run id: ${run.id}`);
+  if (!RUN_RELEASE_RE.test(run.release)) throw new Error(`Invalid release: ${run.release}`);
+}
+
 export interface SysOps {
+  /**
+   * Runs one command as the user the apps run as, never as root, seeing only this project's release
+   * and shared folder and no other process. Output arrives as it is printed. Aborting `signal` stops
+   * everything the command started. Throws when the server cannot do this, and then nothing was run.
+   */
+  projectRun(run: ProjectRun, opts: { signal: AbortSignal; onOutput: (text: string) => void }): Promise<{ exitCode: number }>;
   /** Installs a system config/unit file at `dest`, with `content` as its body. */
   installFile(dest: string, content: string): Promise<void>;
   /** Removes a previously installed file at `dest`. */

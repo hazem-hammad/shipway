@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { blob, index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { blob, index, integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { ProjectOptions } from '../lib/projectoptions.js';
 
 /**
@@ -170,10 +170,41 @@ export const projects = sqliteTable('projects', {
   /** Git-URL source alternative to a GitHub App `repo` (Task 8): any https git URL, used verbatim
    * by the pipeline's `getCloneUrl` when set. `NULL` for GitHub-App-sourced projects. */
   repoUrl: text('repo_url'),
+  /** Set on the project behind a pull request's preview: the project it is a preview of. Such a row is
+   * never listed as a project, and only `services/previews.ts` makes and removes it. */
+  previewOf: integer('preview_of').references((): AnySQLiteColumn => projects.id, { onDelete: 'cascade' }),
+  /** Whether this project's pull requests get a preview, how many at once, and what their `.env`
+   * holds: never the project's own, which may be production's. */
+  previewEnabled: integer('preview_enabled', { mode: 'boolean' }).notNull().default(false),
+  previewLimit: integer('preview_limit').notNull().default(3),
+  previewEnvEncrypted: blob('preview_env_encrypted', { mode: 'buffer' }),
   createdAt: integer('created_at', { mode: 'number' })
     .notNull()
     .$defaultFn(() => Date.now()),
 });
+
+/** One pull request of a project with previews on, for as long as it is open. */
+export const projectPreviews = sqliteTable(
+  'project_previews',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    projectId: integer('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    prNumber: integer('pr_number').notNull(),
+    title: text('title').notNull(),
+    branch: text('branch').notNull(),
+    /** The project row that serves it; `NULL` while there is none. */
+    previewId: integer('preview_id').references(() => projects.id, { onDelete: 'set null' }),
+    /** `active` has a row that serves it (its deployments say how it is doing); the others say why not. */
+    status: text('status', { enum: ['active', 'waiting', 'failed', 'removing'] }).notNull(),
+    reason: text('reason'),
+    createdAt: integer('created_at', { mode: 'number' })
+      .notNull()
+      .$defaultFn(() => Date.now()),
+  },
+  (table) => [uniqueIndex('project_previews_pr').on(table.projectId, table.prNumber)],
+);
 
 /** Domains, besides the main one in settings, that projects can have their built-in address under. */
 export const baseDomains = sqliteTable('base_domains', {

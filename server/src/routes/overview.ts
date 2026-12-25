@@ -9,7 +9,7 @@
  * as down — so `servicesDown` naturally comes back `[]` there, matching the spec's "in devMode all
  * 'unknown' -> empty".
  */
-import { count, desc, eq, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { deployments, projects, users } from '../db/schema.js';
 import { accessibleProjectIds } from '../lib/projectaccess.js';
@@ -42,7 +42,7 @@ export async function overviewRoutes(app: FastifyInstance): Promise<void> {
     // `lib/projectaccess.ts`) — a Home dashboard that counted projects a member can't reach would
     // send them clicking at 404s. `null` is unscoped and counts everything, as before.
     const allowed = accessibleProjectIds(app.db, userId);
-    const projectScope = allowed === null ? undefined : inArray(projects.id, allowed.size > 0 ? [...allowed] : [-1]);
+    const projectScope = and(isNull(projects.previewOf), allowed === null ? undefined : inArray(projects.id, allowed.size > 0 ? [...allowed] : [-1]));
     const deploymentScope = allowed === null ? undefined : inArray(deployments.projectId, allowed.size > 0 ? [...allowed] : [-1]);
 
     const projectsCount = app.db.select({ n: count() }).from(projects).where(projectScope).get()?.n ?? 0;

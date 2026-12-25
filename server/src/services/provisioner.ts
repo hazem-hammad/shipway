@@ -331,6 +331,7 @@ async function writeAppUnit(deps: ProvisionDeps, project: ProjectRow): Promise<v
     startCmd: project.startCmd ?? 'npm start',
     port: project.port,
     options: projectOptions(project),
+    closedOff: project.previewOf !== null,
   });
 
   await deps.sysops.installFile(appUnitPath(project.slug), content);

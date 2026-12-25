@@ -43,6 +43,18 @@ const pushPayloadSchema = z.object({
   head_commit: z.object({ message: z.string() }).nullable().optional(),
 });
 
+const pullRequestSchema = z.object({
+  action: z.string(),
+  number: z.number().int().positive(),
+  pull_request: z.object({
+    title: z.string(),
+    // `repo` is null when the fork was deleted.
+    head: z.object({ ref: z.string().min(1), sha: z.string().regex(/^[0-9a-f]{40}$/), repo: z.object({ full_name: z.string() }).nullable() }),
+    base: z.object({ ref: z.string() }),
+  }),
+  repository: z.object({ full_name: z.string().min(1) }),
+});
+
 /**
  * Registers `POST /api/webhooks/github`. Sits outside the global session guard in `buildApp`
  * (`/api/webhooks/` is a public prefix) — authenticity is established by the HMAC check below
@@ -79,7 +91,7 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
     if (event === 'ping') {
       return reply.code(200).send({ ok: true });
     }
-    if (event !== 'push') {
+    if (event !== 'push' && event !== 'pull_request') {
       return reply.code(200).send({ ignored: true });
     }
 
@@ -88,6 +100,24 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
       parsedJson = JSON.parse(rawBody.toString('utf8'));
     } catch {
       return reply.code(400).send({ error: 'invalid JSON payload' });
+    }
+
+    if (event === 'pull_request') {
+      const parsed = pullRequestSchema.safeParse(parsedJson);
+      if (!parsed.success) return reply.code(400).send({ error: 'invalid pull request payload' });
+      const { action, number, pull_request: pr, repository } = parsed.data;
+      // Answered before it is done: making a preview takes longer than GitHub waits.
+      const result = app.previews.handle({
+        action,
+        number,
+        title: pr.title.slice(0, 300),
+        repo: repository.full_name,
+        headRepo: pr.head.repo?.full_name ?? null,
+        headBranch: pr.head.ref,
+        headSha: pr.head.sha,
+        baseBranch: pr.base.ref,
+      });
+      return reply.code(200).send('ignored' in result ? { ignored: true, reason: result.ignored } : { previews: result.projects });
     }
 
     const payloadParsed = pushPayloadSchema.safeParse(parsedJson);
@@ -107,7 +137,7 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
       .where(eq(projects.repo, payload.repository.full_name))
       .all();
     const matchingProjects = candidates.filter(
-      (project) => project.autoDeploy && payload.ref === `refs/heads/${project.branch}`,
+      (project) => project.previewOf === null && project.autoDeploy && payload.ref === `refs/heads/${project.branch}`,
     );
 
     if (matchingProjects.length === 0) {

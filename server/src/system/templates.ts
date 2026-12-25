@@ -432,6 +432,36 @@ export interface AppUnitInput {
   startCmd: string;
   port: number;
   options?: Pick<ProjectOptions, 'memoryMaxMb' | 'cpuQuotaPct' | 'stopTimeoutSec'>;
+  /** A pull request's preview: it runs as a user of its own that sees no other project. */
+  closedOff?: boolean;
+}
+
+/**
+ * What closes a preview off. `DynamicUser` gives it a user nobody else has, so it can neither read
+ * what `deployer` keeps nor signal its processes; of `/var/deploy` it sees only its own folder,
+ * read-only, without the copy of the repository (whose address can hold a token).
+ */
+function closedOffLines(i: AppUnitInput): string[] {
+  const app = `${i.appsDir}/${i.slug}`;
+  return [
+    `DynamicUser=yes`,
+    `Environment=HOME=/tmp`,
+    `TemporaryFileSystem=/var/deploy:ro`,
+    `BindReadOnlyPaths=${app}`,
+    `InaccessiblePaths=-${app}/repo -/var/lib/shipway -/opt/shipway -/opt/pgadmin -/etc/letsencrypt -/etc/nginx/shipway-auth -/run/php -/run/dbus -/run/user`,
+    `ProtectSystem=strict`,
+    `ProtectHome=yes`,
+    `ProtectProc=invisible`,
+    `PrivateTmp=yes`,
+    `PrivateDevices=yes`,
+    `ProtectKernelTunables=yes`,
+    `ProtectKernelModules=yes`,
+    `ProtectControlGroups=yes`,
+    `NoNewPrivileges=yes`,
+    `CapabilityBoundingSet=`,
+    `RestrictSUIDSGID=yes`,
+    `TasksMax=512`,
+  ];
 }
 
 /** Renders the `shipway-app-<slug>.service` unit. */
@@ -447,7 +477,7 @@ export function renderAppUnit(i: AppUnitInput): string {
     ``,
     `[Service]`,
     `Type=simple`,
-    `User=deployer`,
+    ...(i.closedOff ? closedOffLines(i) : [`User=deployer`]),
     `WorkingDirectory=${i.appsDir}/${i.slug}/current`,
     `EnvironmentFile=-${i.appsDir}/${i.slug}/shared/.env`,
     // MUST come after `EnvironmentFile=`: systemd applies these in unit-file order, last one
@@ -457,7 +487,8 @@ export function renderAppUnit(i: AppUnitInput): string {
     // docker-compose, say) would otherwise bind somewhere nginx never routes and fail every
     // deploy at the health check, with the app itself logging a perfectly healthy startup.
     `Environment=PORT=${i.port}`,
-    `ExecStart=/bin/bash -lc 'export PATH=${i.nodeBin}:$PATH && exec ${i.startCmd}'`,
+    // A preview looks first whether it is closed off, and does not start on a server that did not do it.
+    `ExecStart=/bin/bash -lc '${i.closedOff ? `[ "$(ls -A ${i.appsDir})" = ${i.slug} ] || exit 97; ` : ''}export PATH=${i.nodeBin}:$PATH && exec ${i.startCmd}'`,
     `Restart=always`,
     `RestartSec=3`,
     ...(i.options?.stopTimeoutSec ? [`TimeoutStopSec=${String(i.options.stopTimeoutSec)}`] : []),
