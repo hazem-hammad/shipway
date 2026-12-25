@@ -531,7 +531,7 @@ export default function AuditLogPage() {
               : {})}
           />
         ) : (
-          <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-4">
             {days.map((day) => (
               <div key={day.key} className="flex flex-col gap-2">
                 <SectionLabel>{day.heading}</SectionLabel>
@@ -592,7 +592,7 @@ function AuditRow({ event }: { event: AuditEvent }) {
 
   return (
     <div className="flex items-start gap-3 rounded-xl px-2 py-3 transition-colors duration-150 ease-out hover:bg-surface-2">
-      <IconChip size={36} tone={toneForAction(event.action)}>
+      <IconChip size={32} tone={toneForAction(event.action)}>
         <Icon size={18} strokeWidth={ICON_STROKE} />
       </IconChip>
 
@@ -692,7 +692,7 @@ function RecordActivityCard() {
                 <option value="90">90 days</option>
                 <option value="365">365 days</option>
               </Select>
-              <span className="text-[13px] text-soft">Older entries are deleted automatically.</span>
+              <span className="text-sm text-soft">Older entries are deleted automatically.</span>
             </label>
 
             {/* The `disabled` attributes above are what actually prevent the write (and are kept for

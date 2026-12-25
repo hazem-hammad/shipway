@@ -1,95 +1,20 @@
 /**
- * Project detail shell (DESIGN.md v2: header CARD — status dot, name, domain link, repo/branch
- * chips, right-aligned Deploy — with pill Tabs underneath). Routed as `/projects/:id` with `nest`
- * (see App.tsx), so every tab below — plus the deployment log page — is addressed by a plain
- * relative path inside this component's own Switch. The Deploy button lives here (not in the
- * Deployments tab) since it acts on the project as a whole, matching every other page's row-level
- * Deploy affordance (Projects.tsx, Home.tsx).
+ * A project's page: its name, state and address with the Deploy button, then one tab per group of
+ * sections (see sections.tsx). Routed as `/projects/:id` with `nest`, so every address in here is
+ * relative to the project.
  */
-import type { ReactNode } from 'react';
-import { useState } from 'react';
-import { Link, Route, Switch, useLocation, useParams } from 'wouter';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useParams } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ExternalLink, GitBranch } from 'lucide-react';
-import { ApiError, deployProject, type DeploymentStatus, type Project, type ProjectType } from '../../api';
+import { ChevronRight, ExternalLink } from 'lucide-react';
+import { ApiError, deployProject, type Project } from '../../api';
 import { useDeployments, useProject } from '../../hooks';
-import { Button, Card, EmptyState, ICON_STROKE, Skeleton, StatusDot, type StatusDotStatus } from '../../components/ui';
-import DeploymentsTab from './Deployments';
-import DeploymentLogPage from './DeploymentLog';
-import DomainsTab from './Domains';
-import LogsTab from './Logs';
-import { MaintenanceBadge } from './Options';
-import SettingsTab from './Settings';
-import EnvEditorTab from './EnvEditor';
-import DatabaseTab from './Database';
-import ScriptsTab from './Scripts';
-import WorkersTab from './Workers';
-import CronTab from './Cron';
-import SmtpTab from './Smtp';
-import DangerTab from './Danger';
+import { RuntimeStatus } from '../../components/status';
+import { BranchLabel, Button, buttonClasses, EmptyState, ICON_STROKE, Skeleton, TAB_STRIP, tabClasses } from '../../components/ui';
 import { projectHost } from '../../../../server/src/lib/domain.js';
-
-const DOT_STATUS_BY_DEPLOY: Record<DeploymentStatus, StatusDotStatus> = {
-  queued: 'warn',
-  running: 'warn',
-  success: 'ok',
-  failed: 'danger',
-  rolled_back: 'ok',
-  canceled: 'idle',
-};
-
-type TabKey = 'deployments' | 'logs' | 'domains' | 'settings' | 'environment' | 'database' | 'scripts' | 'workers' | 'cron' | 'smtp' | 'danger';
-
-interface TabDef {
-  key: TabKey;
-  href: string;
-  label: string;
-}
-
-const TABS: TabDef[] = [
-  { key: 'deployments', href: '/', label: 'Deployments' },
-  { key: 'logs', href: '/logs', label: 'Logs' },
-  { key: 'domains', href: '/domains', label: 'Domains' },
-  { key: 'settings', href: '/settings', label: 'Settings' },
-  { key: 'environment', href: '/environment', label: 'Environment' },
-  { key: 'database', href: '/database', label: 'Database' },
-  { key: 'scripts', href: '/scripts', label: 'Scripts' },
-  { key: 'workers', href: '/workers', label: 'Workers' },
-  { key: 'cron', href: '/cron', label: 'Cron' },
-  { key: 'smtp', href: '/smtp', label: 'SMTP' },
-  { key: 'danger', href: '/danger', label: 'Danger' },
-];
-
-/**
- * Sections a given project type has no use for. Keyed by type rather than expressed as a condition
- * on each tab, so what a type does and doesn't get is one list to read.
- *
- * `TabKey` is a union rather than `string` specifically so an entry here cannot drift: rename a tab
- * and this stops compiling, instead of quietly hiding nothing.
- */
-const HIDDEN_TABS: Partial<Record<ProjectType, readonly TabKey[]>> = {
-  nextjs: ['database', 'smtp', 'workers', 'cron'],
-};
-
-function hasSection(type: ProjectType, key: TabKey): boolean {
-  return !(HIDDEN_TABS[type] ?? []).includes(key);
-}
-
-function tabsForType(type: ProjectType): TabDef[] {
-  return TABS.filter((tab) => hasSection(type, tab.key));
-}
-
-/** For a GitHub-App project, the repo full name; for a Git-URL project, just the host. */
-function repoChipLabel(project: Project): string {
-  if (project.repoUrl) {
-    try {
-      return new URL(project.repoUrl).host;
-    } catch {
-      return project.repoUrl;
-    }
-  }
-  return project.repo;
-}
+import { MaintenanceBadge } from './Options';
+import { repoOf } from './repo';
+import { findSection, GROUPS, sectionsFor, type ProjectSection } from './sections';
 
 export default function ProjectLayout() {
   const { id } = useParams<{ id: string }>();
@@ -98,12 +23,16 @@ export default function ProjectLayout() {
   const queryClient = useQueryClient();
 
   const projectQuery = useProject(projectId);
-  // Shares its query key ("deployments", projectId) with the Deployments tab's own useDeployments
-  // call, so this doesn't add a second network round trip once that tab has been visited.
   const deploymentsQuery = useDeployments(projectId);
 
   const [deploying, setDeploying] = useState(false);
   const [deployError, setDeployError] = useState<string | null>(null);
+
+  // A deployment that ends usually changes whether the app is up.
+  const lastStatus = deploymentsQuery.data?.[0]?.status;
+  useEffect(() => {
+    if (lastStatus) void queryClient.invalidateQueries({ queryKey: ['project', projectId] });
+  }, [lastStatus, projectId, queryClient]);
 
   async function handleDeploy() {
     setDeployError(null);
@@ -122,167 +51,151 @@ export default function ProjectLayout() {
 
   if (projectQuery.isPending) {
     return (
-      <div className="flex flex-col gap-4">
-        <Skeleton className="h-4 w-24" />
-        <Skeleton className="h-28 w-full rounded-2xl" />
-        <Skeleton className="h-9 w-full max-w-lg" />
+      <div aria-busy="true">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="mt-3 h-7 w-64" />
+        <Skeleton className="mt-2 h-4 w-80 max-w-full" />
+        <Skeleton className="mt-5 h-10 w-full" />
+        <Skeleton className="mt-5 h-48 w-full rounded-2xl" />
       </div>
     );
   }
 
   if (projectQuery.isError || !projectQuery.data) {
+    const missing = projectQuery.error instanceof ApiError && projectQuery.error.status === 404;
     return (
-      <p role="alert" className="text-base text-danger">
-        Could not load this project.
-      </p>
+      <EmptyState
+        title={missing ? 'No such project' : 'Could not load this project'}
+        message={missing ? 'It may have been deleted, or you may not have access to it.' : 'Reload the page to try again.'}
+        action={{ label: 'All projects', href: '~/projects' }}
+      />
     );
   }
 
   const project = projectQuery.data;
-  const latestStatus = deploymentsQuery.data?.[0]?.status ?? null;
-  const dotStatus: StatusDotStatus = latestStatus ? DOT_STATUS_BY_DEPLOY[latestStatus] : 'idle';
+  const sections = sectionsFor(project.type);
+  const current = findSection(sections, location);
 
   return (
     <div>
-      <Link
-        href="~/projects"
-        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-soft transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-      >
-        <ArrowLeft size={16} strokeWidth={ICON_STROKE} aria-hidden />
-        Projects
-      </Link>
+      <nav aria-label="Breadcrumb" className="mb-1.5 flex min-w-0 items-center gap-1 text-sm text-soft">
+        <Link href="~/projects" className="rounded hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+          Projects
+        </Link>
+        <ChevronRight size={14} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0" />
+        <span className="truncate" aria-current="page">
+          {project.name}
+        </span>
+      </nav>
 
-      <Card className="mb-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <StatusDot status={dotStatus} />
-              <h1 className="truncate text-2xl font-semibold text-ink">{project.name}</h1>
-              <MaintenanceBadge project={project} />
-            </div>
+      <Header project={project} deploying={deploying} onDeploy={() => void handleDeploy()} />
 
-            {project.domain ? (
-              <a
-                href={`https://${project.domain}`}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="mt-1.5 inline-flex w-fit items-center gap-1.5 font-mono text-sm text-soft transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-              >
-                {project.domain}
-                <ExternalLink size={13} strokeWidth={ICON_STROKE} aria-hidden />
-              </a>
-            ) : (
-              <span className="mt-1.5 block font-mono text-sm text-soft">{projectHost(project)}</span>
-            )}
+      {deployError && (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {deployError}
+        </p>
+      )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <MetaChip>
-                <GitBranch size={13} strokeWidth={ICON_STROKE} aria-hidden />
-                {repoChipLabel(project)}
-              </MetaChip>
-              <MetaChip>
-                <GitBranch size={13} strokeWidth={ICON_STROKE} aria-hidden />
-                {project.branch}
-              </MetaChip>
-            </div>
-          </div>
+      <Navigation sections={sections} current={current?.section ?? null} />
 
-          <Button loading={deploying} onClick={() => void handleDeploy()} className="shrink-0">
-            Deploy
-          </Button>
-        </div>
-
-        {deployError && (
-          <p role="alert" className="mt-3 text-sm text-danger">
-            {deployError}
-          </p>
+      <div className="mt-4">
+        {current ? (
+          current.section.render(project, current.rest)
+        ) : (
+          <EmptyState title="Nothing at this address" message="This project has no such section." action={{ label: 'Overview', href: '/' }} />
         )}
-      </Card>
-
-      <ProjectTabs location={location} type={project.type} />
-
-      <div className="mt-6">
-        <Switch>
-          <Route path="/deployments/:deployId">
-            {(params) => <DeploymentLogPage deploymentId={Number(params.deployId)} />}
-          </Route>
-          <Route path="/logs">
-            <LogsTab projectId={projectId} />
-          </Route>
-          <Route path="/domains">
-            <DomainsTab projectId={projectId} />
-          </Route>
-          <Route path="/settings">
-            <SettingsTab projectId={projectId} />
-          </Route>
-          <Route path="/environment">
-            <EnvEditorTab projectId={projectId} />
-          </Route>
-          {hasSection(project.type, 'database') && (
-            <Route path="/database">
-              <DatabaseTab projectId={projectId} />
-            </Route>
-          )}
-          <Route path="/scripts">
-            <ScriptsTab projectId={projectId} />
-          </Route>
-          {hasSection(project.type, 'workers') && (
-            <Route path="/workers">
-              <WorkersTab projectId={projectId} />
-            </Route>
-          )}
-          {hasSection(project.type, 'cron') && (
-            <Route path="/cron">
-              <CronTab projectId={projectId} />
-            </Route>
-          )}
-          {hasSection(project.type, 'smtp') && (
-            <Route path="/smtp">
-              <SmtpTab projectId={projectId} />
-            </Route>
-          )}
-          <Route path="/danger">
-            <DangerTab projectId={projectId} />
-          </Route>
-          <Route path="/">
-            <DeploymentsTab projectId={projectId} />
-          </Route>
-          <Route>
-            <EmptyState message="Unknown project section." />
-          </Route>
-        </Switch>
       </div>
     </div>
   );
 }
 
-function ProjectTabs({ location, type }: { location: string; type: ProjectType }) {
+function Header({ project, deploying, onDeploy }: { project: Project; deploying: boolean; onDeploy: () => void }) {
   return (
-    <div role="tablist" aria-label="Project sections" className="flex flex-wrap items-center gap-1.5">
-      {tabsForType(type).map((tab) => {
-        const active = tab.key === 'deployments' ? location === '/' || location.startsWith('/deployments') : location === tab.href;
-        return (
-          <Link
-            key={tab.key}
-            href={tab.href}
-            role="tab"
-            aria-selected={active}
-            className={`inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-base font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-              active ? 'bg-surface-3 text-ink' : 'text-soft hover:bg-surface-2 hover:text-ink'
-            }`}
-          >
-            {tab.label}
-          </Link>
-        );
-      })}
+    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 className="min-w-0 text-3xl font-semibold break-words text-ink">{project.name}</h1>
+          <RuntimeStatus runtime={project.runtime} />
+          <MaintenanceBadge project={project} />
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-soft">
+          {project.domain ? (
+            <a
+              href={`https://${project.domain}`}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="rounded font-medium break-all text-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              {project.domain}
+            </a>
+          ) : (
+            <span>{projectHost(project)}</span>
+          )}
+          <span className="break-all">{repoOf(project).label}</span>
+          <BranchLabel branch={project.branch} />
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        {project.domain && (
+          <a href={`https://${project.domain}`} target="_blank" rel="noreferrer noopener" className={buttonClasses('outline')}>
+            Open site
+            <ExternalLink size={14} strokeWidth={ICON_STROKE} aria-hidden />
+          </a>
+        )}
+        <Button loading={deploying} onClick={onDeploy}>
+          Deploy
+        </Button>
+      </div>
     </div>
   );
 }
 
-function MetaChip({ children }: { children: ReactNode }) {
+function Navigation({ sections, current }: { sections: ProjectSection[]; current: ProjectSection | null }) {
+  const stripRef = useRef<HTMLElement>(null);
+  const siblings = sections.filter((section) => section.group === current?.group);
+
+  // On a phone the strip scrolls sideways: bring the open tab into view.
+  useEffect(() => {
+    const strip = stripRef.current;
+    const tab = strip?.querySelector<HTMLElement>('[data-active]');
+    if (strip && tab) strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+  }, [current?.group]);
+
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 font-mono text-xs text-soft">
-      {children}
-    </span>
+    <>
+      <nav ref={stripRef} aria-label="Project" className={`mt-4 ${TAB_STRIP}`}>
+        {GROUPS.map((group) => {
+          const first = sections.find((section) => section.group === group.key);
+          if (!first) return null;
+          const active = group.key === current?.group;
+          return (
+            <Link key={group.key} href={first.path} data-active={active || undefined} aria-current={active ? 'page' : undefined} className={tabClasses(active)}>
+              {group.label}
+            </Link>
+          );
+        })}
+      </nav>
+
+      {siblings.length > 1 && (
+        <nav aria-label={GROUPS.find((group) => group.key === current?.group)?.label} className="mt-3 flex flex-wrap gap-1">
+          {siblings.map((section) => {
+            const active = section === current;
+            return (
+              <Link
+                key={section.path}
+                href={section.path}
+                aria-current={active ? 'page' : undefined}
+                className={`inline-flex h-8 items-center rounded-lg px-2.5 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                  active ? 'bg-accent-soft text-accent-text' : 'text-soft hover:bg-surface-3 hover:text-ink'
+                }`}
+              >
+                {section.label}
+              </Link>
+            );
+          })}
+        </nav>
+      )}
+    </>
   );
 }

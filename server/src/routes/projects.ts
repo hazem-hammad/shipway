@@ -20,7 +20,7 @@ import {
 } from '../deploy/laravel.js';
 import { NODE_BUILD_CMD, NODE_INSTALL_CMD, NODE_START_CMD } from '../deploy/node.js';
 import { requireRole } from '../lib/authz.js';
-import { projectDomain, projectHost } from '../lib/domain.js';
+import { projectDomain, projectHost, resolveNewProjectAddress } from '../lib/domain.js';
 import { HOST_OPTIONS, projectOptions, projectOptionsSchema } from '../lib/projectoptions.js';
 import { baseDomainRow, builtInHost, domainsOf, hostTakenBy, mainHost, projectBaseDomain } from '../services/addresses.js';
 import { currentUserId } from '../lib/apitokens.js';
@@ -40,7 +40,7 @@ import {
 import { readRuntimes } from '../services/runtime.js';
 import { CloneError, cloneProject, rewriteEnvDomain, type CloneDeps } from '../services/projectclone.js';
 import { allocatePort } from '../system/ports.js';
-import { SLUG_RE, isValidPublicDir } from '../system/templates.js';
+import { SLUG_RE, isValidPublicDir, isValidSharedPaths } from '../system/templates.js';
 import { hashAuthPassword, isValidAuthUser } from '../system/htpasswd.js';
 
 type ProjectRow = typeof projects.$inferSelect;
@@ -57,7 +57,7 @@ const REPO_URL_RE = /^https?:\/\/\S+$/;
 const repoUrlSchema = z.string().max(500).regex(REPO_URL_RE, 'expected an http(s) git URL');
 
 /** PHP versions the host has installed side-by-side (ondrej/php) and grants sudoers reloads for. */
-const PHP_VERSION_ENUM = z.enum(['8.1', '8.2', '8.3', '8.4']);
+const PHP_VERSION_ENUM = z.enum(['7.4', '8.1', '8.2', '8.3', '8.4']);
 /** Node versions the host has installed (via nvm/system) for `node`/`nextjs` projects. */
 const NODE_VERSION_ENUM = z.enum(['18', '20', '22']);
 
@@ -80,6 +80,9 @@ export const RESERVED_SLUGS = ['dashboard', 'mailpit', 'ship', 'deploy', 'mail',
  * release directory (`..` segments, a leading `/`, etc.) is rejected with a 400 before it ever
  * reaches provisioning; `renderNginxVhost` asserts the same rule again itself, as defense in depth. */
 const publicDirSchema = z.string().refine(isValidPublicDir, { message: 'invalid publicDir' });
+
+/** Folders that survive a deploy. See `isValidSharedPaths` for why these are checked so strictly. */
+const sharedPathsSchema = z.array(z.string()).refine(isValidSharedPaths, { message: 'invalid sharedPaths' });
 
 const projectIdParamsSchema = z.object({ id: z.coerce.number().int() });
 
@@ -110,7 +113,7 @@ const createProjectSchema = z
     startCmd: z.string().optional(),
     preDeployScript: z.string().optional(),
     postDeployScript: z.string().optional(),
-    sharedPaths: z.array(z.string()).optional(),
+    sharedPaths: sharedPathsSchema.optional(),
     healthCheckPath: z.string().nullable().optional(),
     autoDeploy: z.boolean().optional(),
     notifyWebhookUrl: z.string().optional(),
@@ -137,7 +140,7 @@ const patchProjectSchema = z
     startCmd: z.string(),
     preDeployScript: z.string().nullable(),
     postDeployScript: z.string().nullable(),
-    sharedPaths: z.array(z.string()),
+    sharedPaths: sharedPathsSchema,
     healthCheckPath: z.string().nullable(),
     autoDeploy: z.boolean(),
     notifyWebhookUrl: z.string().nullable(),
@@ -267,7 +270,10 @@ function defaultsForType(type: ProjectType): ProjectDefaults {
         buildCmd: NODE_BUILD_CMD,
         startCmd: NODE_START_CMD,
         publicDir: '',
-        sharedPaths: [],
+        // Where a Node backend conventionally writes uploads. Unshared, they land inside the release
+        // and are gone with the next deploy. Not for nextjs, where a root folder by either name is
+        // more likely to be source code, which must come from the new release every time.
+        sharedPaths: type === 'node' ? ['storage', 'uploads'] : [],
         phpVersion: null,
         nodeVersion: '22',
         preDeployScript: null,
@@ -425,9 +431,15 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(409).send({ error: 'this name is reserved' });
     }
 
-    const existing = app.db.select({ id: projects.id }).from(projects).where(eq(projects.slug, body.slug)).get();
-    if (existing) {
-      return reply.code(409).send({ error: 'slug already in use' });
+    // `body.slug` is the address the user asked for. It is refused only when another project is
+    // SERVED there; a slug merely held by a project that has since moved to another subdomain gets
+    // stepped around instead (see `resolveNewProjectAddress`).
+    const address = resolveNewProjectAddress(
+      body.slug,
+      app.db.select({ slug: projects.slug, subdomain: projects.subdomain }).from(projects).all(),
+    );
+    if (!address) {
+      return reply.code(409).send({ error: 'subdomain already in use' });
     }
 
     if (body.folderId != null && !folderExists(app, body.folderId)) {
@@ -469,7 +481,8 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       .insert(projects)
       .values({
         name: body.name,
-        slug: body.slug,
+        slug: address.slug,
+        subdomain: address.subdomain,
         repo: usingRepoUrl ? '' : (body.repo ?? ''),
         repoUrl: usingRepoUrl ? body.repoUrl! : null,
         branch: body.branch,
@@ -494,7 +507,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       })
       .run();
 
-    const created = app.db.select().from(projects).where(eq(projects.slug, body.slug)).get();
+    const created = app.db.select().from(projects).where(eq(projects.slug, address.slug)).get();
     if (!created) {
       return reply.code(500).send({ error: 'failed to create project' });
     }

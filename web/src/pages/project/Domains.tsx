@@ -1,9 +1,9 @@
 /**
- * Domains tab: every address the project answers on. Its built-in one is under a base domain; the
+ * Domains: every address the project answers on. Its built-in one is under a base domain; the
  * others are its own, each with a DNS record and a certificate that Shipway sets up.
  */
 import { type FormEvent, type ReactNode, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Globe, Plus } from 'lucide-react';
 import {
   addProjectDomain,
@@ -25,14 +25,22 @@ import { SLUG_RE } from '../../lib/slug';
 import { projectHost } from '../../../../server/src/lib/domain.js';
 import { errorMessage, provisionErrorOf, type ProvisionError } from './form';
 
+/** Every query that shows a project's address, for after one has changed. */
+export function refreshDomains(queryClient: QueryClient, projectId: number): void {
+  for (const queryKey of [['project', projectId], ['project-domains', projectId], ['projects'], ['domains'], ['project-env', projectId]]) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
+
 export default function DomainsTab({ projectId }: { projectId: number }) {
   const projectQuery = useProject(projectId);
   const domainsQuery = useProjectDomains(projectId);
+  const canEdit = useIsAdmin();
   const queryClient = useQueryClient();
 
   if (projectQuery.isPending || domainsQuery.isPending) {
     return (
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
         <Skeleton className="h-52 w-full rounded-2xl" />
         <Skeleton className="h-52 w-full rounded-2xl" />
       </div>
@@ -47,14 +55,15 @@ export default function DomainsTab({ projectId }: { projectId: number }) {
   }
 
   const project = projectQuery.data;
-  function refresh() {
-    for (const queryKey of [['project', project.id], ['project-domains', project.id], ['projects'], ['domains'], ['project-env', project.id]]) {
-      void queryClient.invalidateQueries({ queryKey });
-    }
-  }
+  const refresh = () => refreshDomains(queryClient, project.id);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
+      {canEdit && (
+        <Card>
+          <AddDomainForm projectId={project.id} onAdded={refresh} />
+        </Card>
+      )}
       <AddressesCard project={project} data={domainsQuery.data} onChanged={refresh} />
       <BuiltInCard key={`built-in-${String(project.id)}`} project={project} onSaved={refresh} />
     </div>
@@ -100,7 +109,7 @@ function AddressesCard({ project, data, onChanged }: { project: Project; data: P
           <AddressRow
             host={data.builtIn.host}
             note="Built-in address"
-            badges={builtInIsMain ? <Badge>Main</Badge> : data.builtIn.mode === 'redirect' && <Badge>Redirects to main</Badge>}
+            badges={builtInIsMain ? <Badge tone="accent">Main</Badge> : data.builtIn.mode === 'redirect' && <Badge>Redirects to main</Badge>}
             actions={
               canEdit &&
               !builtInIsMain && (
@@ -130,9 +139,11 @@ function AddressesCard({ project, data, onChanged }: { project: Project; data: P
         </p>
       )}
 
-      <div className="mt-5 border-t border-line pt-5">
-        {canEdit ? <AddForm projectId={project.id} onAdded={onChanged} /> : <ReadOnlyNotice can="add or change domains" />}
-      </div>
+      {!canEdit && (
+        <div className="mt-4">
+          <ReadOnlyNotice can="add or change domains" />
+        </div>
+      )}
     </Card>
   );
 }
@@ -144,7 +155,7 @@ function RowButton({ label, disabled, danger = false, onClick, children }: { lab
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className={`${LINK_BUTTON} ${danger ? 'text-danger hover:bg-danger/10' : 'text-soft hover:bg-surface-2 hover:text-ink'}`}
+      className={`${LINK_BUTTON} ${danger ? 'text-danger hover:bg-danger-tint' : 'text-soft hover:bg-surface-2 hover:text-ink'}`}
     >
       {children}
     </button>
@@ -210,7 +221,7 @@ function DomainRow({
         badges={
           <>
             {!active && <DomainStatusBadge status={domain.status} />}
-            {domain.isMain ? <Badge>Main</Badge> : domain.mode === 'redirect' && <Badge>Redirects to main</Badge>}
+            {domain.isMain ? <Badge tone="accent">Main</Badge> : domain.mode === 'redirect' && <Badge>Redirects to main</Badge>}
           </>
         }
         actions={
@@ -233,8 +244,8 @@ function DomainRow({
         }
       />
 
-      {warning && <p className="mb-3 text-[13px] text-danger">{warning}</p>}
-      {domain.status === 'pending' && <p className="mb-3 text-[13px] text-soft">Setting up the DNS record and the certificate. This can take a minute or two.</p>}
+      {warning && <p className="mb-3 text-sm text-danger">{warning}</p>}
+      {domain.status === 'pending' && <p className="mb-3 text-sm text-soft">Setting up the DNS record and the certificate. This can take a minute or two.</p>}
 
       {domain.status === 'failed' && (
         <div className="mb-3 flex flex-col gap-3 rounded-xl bg-surface-2 px-4 py-3">
@@ -279,7 +290,19 @@ function pairedHost(host: string): string | null {
   return host.split('.').length <= 3 ? `www.${host}` : null;
 }
 
-function AddForm({ projectId, onAdded }: { projectId: number; onAdded: () => void }) {
+/** Also opened from the project's Overview. */
+export function AddDomainForm({
+  projectId,
+  autoFocus = false,
+  onAdded,
+  onCancel,
+}: {
+  projectId: number;
+  autoFocus?: boolean;
+  /** `false` when it failed part of the way. */
+  onAdded: (added: boolean) => void;
+  onCancel?: () => void;
+}) {
   const [host, setHost] = useState('');
   const [withPair, setWithPair] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -297,18 +320,20 @@ function AddForm({ projectId, onAdded }: { projectId: number; onAdded: () => voi
       setHost('');
       if (withPair && pair) await addProjectDomain(projectId, { host: pair, mode: 'redirect' });
       setWithPair(false);
+      onAdded(true);
     } catch (err) {
       setError(errorMessage(err, 'Could not add the domain. Try again.'));
+      // The first of the two may have been added.
+      onAdded(false);
     } finally {
       setSaving(false);
-      onAdded();
     }
   }
 
   return (
     <form onSubmit={(event) => void handleSubmit(event)} className="flex max-w-[560px] flex-col gap-4" noValidate>
       <Field label="Add a domain" hint="Any domain or subdomain. Shipway makes its DNS record when it is on your Cloudflare, or tells you what to add.">
-        <Input mono required placeholder="www.example.com" value={host} onChange={(event) => setHost(event.target.value)} />
+        <Input mono required autoFocus={autoFocus} placeholder="www.example.com" value={host} onChange={(event) => setHost(event.target.value)} />
       </Field>
       {pair && <Checkbox checked={withPair} onChange={setWithPair} label={<span className="text-sm">Also add {pair}, redirecting to the main address</span>} />}
       {error && (
@@ -316,11 +341,16 @@ function AddForm({ projectId, onAdded }: { projectId: number; onAdded: () => voi
           {error}
         </p>
       )}
-      <div>
+      <div className="flex items-center gap-2">
         <Button type="submit" loading={saving} disabled={clean === ''}>
           <Plus size={16} strokeWidth={ICON_STROKE} aria-hidden />
           Add domain
         </Button>
+        {onCancel && (
+          <Button variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
       </div>
     </form>
   );

@@ -102,7 +102,7 @@ function SmtpForm({ project, baseDomain }: { project: Project; baseDomain: strin
     <Card>
       <CardHeader icon={<Mail size={20} strokeWidth={ICON_STROKE} />} title="SMTP" description="How this project sends mail." />
 
-      <form onSubmit={(event) => void handleSubmit(event)} className="mt-5 flex max-w-[640px] flex-col gap-5" noValidate>
+      <form onSubmit={(event) => void handleSubmit(event)} className="mt-5 flex max-w-[640px] flex-col gap-4" noValidate>
         <div role="radiogroup" aria-label="SMTP mode" className="flex flex-col gap-2">
           {SMTP_OPTIONS.map((option) => (
             <label
@@ -266,7 +266,7 @@ function SmtpForm({ project, baseDomain }: { project: Project; baseDomain: strin
                 }}
               />
             </Field>
-            <p className="font-mono text-[13px] text-soft">
+            <p className="font-mono text-sm text-soft">
               {region.trim() === '' ? 'Pick a region to see the endpoint.' : `${sesSmtpHost(region)}:${String(SES_SMTP_PORT)} (STARTTLS)`}
             </p>
           </div>

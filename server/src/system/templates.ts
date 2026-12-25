@@ -77,7 +77,22 @@ export function assertPublicDir(value: string): void {
   }
 }
 
-const PHP_VERSION_RE = /^8\.[0-9]+$/;
+/**
+ * True when every entry can safely be replaced, in a release, by a symlink into `shared/`.
+ *
+ * The deploy deletes `<release>/<entry>` before linking it, so this is what stands between a typo and
+ * data loss: `..` would delete outside the release, and an entry nested in another one (`storage` and
+ * `storage/uploads`) would be deleted *through* the first one's symlink — out of `shared/` itself.
+ */
+export function isValidSharedPaths(entries: readonly string[]): boolean {
+  const wellFormed = entries.every(
+    (entry) =>
+      PUBLIC_DIR_RE.test(entry) && entry.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..'),
+  );
+  return wellFormed && !entries.some((a, i) => entries.some((b, j) => i !== j && (a === b || a.startsWith(`${b}/`))));
+}
+
+const PHP_VERSION_RE = /^(7\.4|8\.[0-9]+)$/;
 
 function assertPhpVersion(version: string | undefined): asserts version is string {
   if (version === undefined || !PHP_VERSION_RE.test(version)) {

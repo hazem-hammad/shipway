@@ -54,6 +54,7 @@ import {
   PageHeader,
   Select,
   Skeleton,
+  TableCard,
   Tabs,
 } from '../components/ui';
 import { MailpitIcon, RedisIcon } from '../components/BrandIcons';
@@ -125,7 +126,7 @@ export default function DatabasesPage() {
         }
       />
 
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
         <Tabs
           tabs={[
             { id: 'databases', label: 'Databases', count: databasesQuery.data?.length },
@@ -245,9 +246,9 @@ function DatabasesTab({
       )}
 
       {databasesQuery.isPending ? (
-        <Card>
+        <TableCard>
           <DatabasesSkeletonRows />
-        </Card>
+        </TableCard>
       ) : databasesQuery.isError ? (
         <p role="alert" className="text-sm text-danger">
           Could not load databases.
@@ -333,13 +334,13 @@ function DatabasesTab({
               }}
             />
           ) : (
-            <Card>
+            <TableCard>
               <div className="divide-y divide-line">
                 {visible.map((database) => (
                   <DatabaseRow key={database.id} database={database} baseDomain={baseDomain} />
                 ))}
               </div>
-            </Card>
+            </TableCard>
           )}
         </>
       )}
@@ -412,7 +413,7 @@ function CreateDatabaseForm({ onCreated, onCancel }: { onCreated: (created: Data
         {connectionsQuery.isPending ? (
           <Skeleton className="h-11 w-full" />
         ) : connections.length === 0 ? (
-          <p className="text-[13px] text-warn">
+          <p className="text-sm text-warn">
             No database server is configured on this host, and no external connection is registered — add one below first.
           </p>
         ) : (
@@ -501,13 +502,11 @@ function DatabaseRow({ database, baseDomain }: { database: DatabaseListItem; bas
 
   return (
     <div className="flex flex-col">
-      <div className="flex h-14 items-center gap-4 px-2">
-        <Badge className="shrink-0">{ENGINE_LABEL[database.engine]}</Badge>
-        <div className="min-w-0 flex-1">
+      <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 transition-colors duration-150 ease-out hover:bg-surface-2 sm:px-4">
+        <div className="min-w-0 flex-1 basis-56">
           <div className="truncate font-mono text-base font-semibold text-ink">{database.name}</div>
           <div className="mt-0.5 truncate text-sm text-soft">
-            {database.projectName ?? 'Not linked'}
-            {' · '}
+            {ENGINE_LABEL[database.engine]}, {database.projectName ?? 'not linked'}, on{' '}
             {database.connectionName ?? `${database.host}:${String(database.port)}`}
           </div>
         </div>
@@ -535,7 +534,7 @@ function DatabaseRow({ database, baseDomain }: { database: DatabaseListItem; bas
       </div>
 
       {expanded === 'reveal' && (
-        <div className="mx-2 mb-3">
+        <div className="mx-3 mb-3 sm:mx-4">
           {revealLoading ? (
             <Skeleton className="h-32 w-full max-w-[560px] rounded-xl" />
           ) : revealError ? (
@@ -559,7 +558,7 @@ function DatabaseRow({ database, baseDomain }: { database: DatabaseListItem; bas
       )}
 
       {expanded === 'drop' && (
-        <div className="mx-2 mb-3">
+        <div className="mx-3 mb-3 sm:mx-4">
           <DropConfirm database={database} onDropped={() => setExpanded(null)} />
         </div>
       )}
@@ -925,7 +924,7 @@ function ConnectionForm({ existing, onDone }: { existing: DbConnection | null; o
       ) : (
         // Changing it would point the databases already on this connection at a server that has
         // never heard of them, so the API refuses it too.
-        <p className="text-[13px] text-soft">
+        <p className="text-sm text-soft">
           Engine: {ENGINE_LABEL[engine]} — a connection&rsquo;s engine can&rsquo;t change. Register a second connection instead.
         </p>
       )}
@@ -1141,8 +1140,7 @@ function DatabasesSkeletonRows() {
   return (
     <div className="divide-y divide-line">
       {[0, 1, 2].map((row) => (
-        <div key={row} className="flex h-14 items-center gap-4 px-2">
-          <Skeleton className="h-6 w-16 rounded-full" />
+        <div key={row} className="flex h-14 items-center gap-4 px-3 sm:px-4">
           <div className="min-w-0 flex-1">
             <Skeleton className="h-4 w-32" />
             <Skeleton className="mt-1.5 h-3 w-24" />

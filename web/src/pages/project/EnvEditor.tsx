@@ -82,7 +82,7 @@ function EnvEditorForm({ projectId, initialContent }: { projectId: number; initi
 
       <div className="mt-6 rounded-xl bg-surface-2 p-5">
         <h3 className="text-sm font-semibold text-ink">What Shipway appends</h3>
-        <p className="mt-1 text-[13px] text-soft">Rendered from the SMTP tab, for the current mode. Read-only.</p>
+        <p className="mt-1 text-sm text-soft">Made from this project's mail settings. Read-only.</p>
         <div className="mt-3">
           {previewQuery.isPending ? (
             <Skeleton className="h-20 w-full" />
@@ -91,7 +91,7 @@ function EnvEditorForm({ projectId, initialContent }: { projectId: number; initi
               Could not load the preview.
             </p>
           ) : previewQuery.data.content === '' ? (
-            <p className="text-[13px] text-soft">Nothing managed for the current SMTP mode.</p>
+            <p className="text-sm text-soft">Nothing managed for the current SMTP mode.</p>
           ) : (
             <pre className="overflow-x-auto rounded-lg bg-surface px-4 py-3 font-mono text-xs text-soft">{previewQuery.data.content}</pre>
           )}

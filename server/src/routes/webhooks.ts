@@ -104,7 +104,7 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
 
     if (event === 'pull_request') {
       const parsed = pullRequestSchema.safeParse(parsedJson);
-      if (!parsed.success) return reply.code(400).send({ error: 'invalid pull request payload' });
+      if (!parsed.success) return reply.code(200).send({ ignored: true });
       const { action, number, pull_request: pr, repository } = parsed.data;
       // Answered before it is done: making a preview takes longer than GitHub waits.
       const result = app.previews.handle({

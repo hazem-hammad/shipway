@@ -615,6 +615,29 @@ describe('runDeploy — runtime write access for php', () => {
 });
 
 describe('runDeploy — shared paths seed from the release', () => {
+  it('carries over what the live release already wrote when a path becomes shared, and keeps it on later deploys', async () => {
+    const fixtureDir = tmpDir('shipway-pipeline-fixture');
+    await makeFixtureRepoWithFiles(fixtureDir, '<h1>v1</h1>\n', {});
+    const { cfg, db, logger, deps } = makeHarness();
+    const projectId = insertProject(db, { slug: 'brochure', type: 'static', sharedPaths: ['storage'] });
+    db.update(projects).set({ repo: fileUrl(fixtureDir) }).where(eq(projects.id, projectId)).run();
+
+    // The live release predates the setting: its uploads sit in a real directory inside it.
+    const projectDir = path.join(cfg.appsDir, 'brochure');
+    const oldRelease = path.join(projectDir, 'releases', '20200101_000000');
+    fs.mkdirSync(path.join(oldRelease, 'storage', 'uploads'), { recursive: true });
+    fs.writeFileSync(path.join(oldRelease, 'storage', 'uploads', 'a.jpg'), 'PHOTO');
+    fs.symlinkSync(oldRelease, path.join(projectDir, 'current'));
+
+    const deploymentId = insertDeployment(db, { projectId, trigger: 'manual' });
+    expect(await runDeploy(deps, deploymentId, logger, new AbortController().signal)).toBe('success');
+
+    const releaseDir = getDeploymentRow(db, deploymentId).releasePath as string;
+    expect(releaseDir).not.toBe(oldRelease);
+    expect(fs.lstatSync(path.join(releaseDir, 'storage')).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(path.join(releaseDir, 'storage', 'uploads', 'a.jpg'), 'utf8')).toBe('PHOTO');
+  });
+
   it("copies the repo's committed skeleton into shared before symlinking, without overwriting existing shared data", async () => {
     const fixtureDir = tmpDir('shipway-pipeline-fixture');
     // A Laravel-shaped repo: the directories that matter exist in git only as .gitignore

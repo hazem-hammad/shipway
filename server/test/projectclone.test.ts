@@ -285,7 +285,7 @@ describe('cloneProject', () => {
     const { app, cookie, deps } = await buildCloneTestApp();
     const source = await createSourceProject(app, cookie);
 
-    await expect(cloneProject(deps, source.id, { name: 'x', slug: 'shop', databases: [] })).rejects.toThrow(/slug already in use/);
+    await expect(cloneProject(deps, source.id, { name: 'x', slug: 'shop', databases: [] })).rejects.toThrow(/subdomain already in use/);
 
     await expect(
       cloneProject(deps, source.id, { name: 'x', slug: 'shop-staging', databases: [{ sourceId: 9999, name: 'other_db' }] }),

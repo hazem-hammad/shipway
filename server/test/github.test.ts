@@ -237,8 +237,8 @@ describe('GET /api/github/manifest', () => {
     expect(manifest.hook_attributes).toEqual({ url: 'https://deploy.example.com/api/webhooks/github' });
     expect(manifest.redirect_url).toBe('https://deploy.example.com/api/setup/github/callback');
     expect(manifest.public).toBe(false);
-    expect(manifest.default_permissions).toEqual({ contents: 'read', metadata: 'read' });
-    expect(manifest.default_events).toEqual(['push']);
+    expect(manifest.default_permissions).toEqual({ contents: 'read', metadata: 'read', pull_requests: 'read' });
+    expect(manifest.default_events).toEqual(['push', 'pull_request']);
 
     await app.close();
   });
@@ -266,7 +266,7 @@ describe('GET /api/github/manifest', () => {
     // The manifest body itself is unchanged — only the account the app is created under differs.
     const manifest = JSON.parse(body.manifestJson) as Record<string, unknown>;
     expect(manifest.public).toBe(false);
-    expect(manifest.default_permissions).toEqual({ contents: 'read', metadata: 'read' });
+    expect(manifest.default_permissions).toEqual({ contents: 'read', metadata: 'read', pull_requests: 'read' });
 
     await app.close();
   });

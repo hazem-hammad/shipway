@@ -132,14 +132,14 @@ export function useSettings(): UseQueryResult<Settings> {
 
 /**
  * The projects table (DESIGN.md). Polls every 10s while any row's last deployment is queued or
- * running, and stops once everything has settled — see `isPendingDeploymentStatus`.
+ * running, and every 30s once everything has settled, since an app can stop at any time.
  */
 export function useProjects(): UseQueryResult<ProjectListItem[]> {
   return useQuery({
     queryKey: ['projects'],
     queryFn: fetchProjects,
     refetchInterval: (query) =>
-      query.state.data?.some((project) => isPendingDeploymentStatus(project.lastDeployment?.status)) ? 10_000 : false,
+      query.state.data?.some((project) => isPendingDeploymentStatus(project.lastDeployment?.status)) ? 10_000 : 30_000,
   });
 }
 
@@ -224,8 +224,9 @@ export function useGithubDirs(repo: string | null, branch: string | null): UseQu
 
 // ---- Project detail ----
 
+/** Polled for its runtime: an app can stop, or come back, while its page is open. */
 export function useProject(id: number): UseQueryResult<Project> {
-  return useQuery({ queryKey: ['project', id], queryFn: () => fetchProject(id) });
+  return useQuery({ queryKey: ['project', id], queryFn: () => fetchProject(id), refetchInterval: 30_000 });
 }
 
 export function useProjectEnv(id: number): UseQueryResult<{ content: string }> {

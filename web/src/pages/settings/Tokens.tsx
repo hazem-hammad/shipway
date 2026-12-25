@@ -20,7 +20,7 @@ export default function TokensSection() {
   const tokens = tokensQuery.data ?? [];
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <CreateCard />
       <Card>
         <CardHeader icon={<KeyRound size={20} strokeWidth={ICON_STROKE} />} title="Your tokens" description="Only you can see and revoke these." />
@@ -189,7 +189,7 @@ function TokenRow({ token }: { token: ApiToken }) {
           type="button"
           aria-label={`Revoke ${token.name}`}
           onClick={() => setConfirming((open) => !open)}
-          className="rounded px-1 text-sm font-medium text-danger transition-colors duration-150 ease-out hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className="rounded px-1 text-sm font-medium text-danger transition-colors duration-150 ease-out hover:bg-danger-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
           Revoke
         </button>
