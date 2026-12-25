@@ -12,6 +12,21 @@ export interface UnitHealth {
   restarts: number;
 }
 
+/** One unit as `systemctl show` describes it. Times are epoch ms, `null` when it never happened. */
+export interface UnitState {
+  /** systemd's own word: `active`, `inactive`, `failed`, `activating`, `deactivating`, `reloading`. */
+  active: string;
+  /** `running`, `auto-restart`, `dead`, ... */
+  sub: string;
+  /** How many times systemd started it again by itself since it was last started by hand. */
+  restarts: number;
+  activeSince: number | null;
+  inactiveSince: number | null;
+  /** Memory in use now, and CPU time used since the unit started. `null` when it is not measured. */
+  memBytes: number | null;
+  cpuNanos: number | null;
+}
+
 /**
  * All privileged system mutations Shipway performs go through this
  * interface. `RealSysOps` shells out via `sudo` + the whitelisted root
@@ -50,6 +65,11 @@ export interface SysOps {
    * throws.
    */
   systemUnitStatus(unit: string): Promise<UnitStatus>;
+  /**
+   * Reads many units (Shipway's own, or `SYSTEM_UNITS`) in one command, keyed by the name asked for.
+   * `null` when they cannot be read. Never throws.
+   */
+  unitStates(units: readonly string[]): Promise<Map<string, UnitState> | null>;
   /** Tails the last `lines` lines of a unit's journal. */
   journalTail(unit: string, lines: number): Promise<string>;
   /**
@@ -139,4 +159,9 @@ export function assertSystemUnit(unit: string): asserts unit is SystemUnit {
   if (!(SYSTEM_UNITS as readonly string[]).includes(unit)) {
     throw new Error(`Invalid system unit: ${unit}`);
   }
+}
+
+/** A unit whose state may be read: Shipway's own, or a shared service it watches. */
+export function assertReadableUnit(unit: string): void {
+  if (!(SYSTEM_UNITS as readonly string[]).includes(unit)) assertUnitName(unit);
 }

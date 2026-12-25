@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { assertDomainName, assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
-import type { SysOps, UnitAction, UnitHealth, UnitStatus } from './types.js';
+import { SYSTEM_UNITS, assertDomainName, assertReadableUnit, assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
+import type { SysOps, UnitAction, UnitHealth, UnitState, UnitStatus } from './types.js';
 
 /**
  * DevSysOps sandboxes every operation under `rootDir` instead of touching
@@ -14,6 +14,9 @@ export class DevSysOps implements SysOps {
   readonly calls: string[] = [];
 
   private crontabContent = '';
+
+  /** Units started here, with when. Nothing really runs. */
+  private readonly started = new Map<string, number>();
 
   constructor(private readonly rootDir: string) {}
 
@@ -57,6 +60,8 @@ export class DevSysOps implements SysOps {
     void signal;
     assertUnitName(unit);
     this.calls.push(`unitAction ${action} ${unit}`);
+    if (action === 'start' || action === 'restart') this.started.set(unit, Date.now());
+    if (action === 'stop') this.started.delete(unit);
   }
 
   async unitStatus(unit: string): Promise<UnitStatus> {
@@ -68,6 +73,20 @@ export class DevSysOps implements SysOps {
   async unitHealth(unit: string): Promise<UnitHealth | null> {
     assertUnitName(unit);
     return null;
+  }
+
+  async unitStates(units: readonly string[]): Promise<Map<string, UnitState> | null> {
+    return new Map(
+      units.map((unit) => {
+        assertReadableUnit(unit);
+        const since = this.started.get(unit) ?? null;
+        const up = since !== null || (SYSTEM_UNITS as readonly string[]).includes(unit);
+        return [
+          unit,
+          { active: up ? 'active' : 'inactive', sub: up ? 'running' : 'dead', restarts: 0, activeSince: since, inactiveSince: null, memBytes: null, cpuNanos: null },
+        ];
+      }),
+    );
   }
 
   async systemUnitStatus(unit: string): Promise<UnitStatus> {

@@ -37,6 +37,7 @@ import {
   type DnsOutcome,
   type ProvisionDeps,
 } from '../services/provisioner.js';
+import { readRuntimes } from '../services/runtime.js';
 import { CloneError, cloneProject, rewriteEnvDomain, type CloneDeps } from '../services/projectclone.js';
 import { allocatePort } from '../system/ports.js';
 import { SLUG_RE, isValidPublicDir } from '../system/templates.js';
@@ -295,13 +296,15 @@ function defaultsForType(type: ProjectType): ProjectDefaults {
  */
 function toPublicProject(db: ShipwayDb, project: ProjectRow) {
   const { envEncrypted, smtpConfigEncrypted, authHash, deployHookHash, options, ...rest } = project;
+  const domain = mainHost(db, project);
   return {
     ...rest,
     authPasswordSet: !!authHash,
     hasDeployHook: deployHookHash !== null,
     options: projectOptions(project),
     /** The address to show and link to; `null` until the main domain is set. */
-    domain: mainHost(db, project),
+    domain,
+    url: domain === null ? null : `https://${domain}`,
     builtInDomain: builtInHost(db, project),
   };
 }
@@ -395,6 +398,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       .all()
       .filter((project) => allowed === null || allowed.has(project.id));
 
+    const runtimes = await readRuntimes(app, all);
     return all.map((project) => {
       const lastDeployment =
         app.db
@@ -405,7 +409,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
           .limit(1)
           .get() ?? null;
 
-      return { ...(request.apiToken ? toTokenProject(app.db, project) : toPublicProject(app.db, project)), lastDeployment };
+      return { ...(request.apiToken ? toTokenProject(app.db, project) : toPublicProject(app.db, project)), lastDeployment, runtime: runtimes.get(project.id)! };
     });
   });
 
@@ -614,7 +618,8 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(404).send({ error: 'project not found' });
     }
 
-    return request.apiToken ? toTokenProject(app.db, project) : toPublicProject(app.db, project);
+    const runtime = (await readRuntimes(app, [project])).get(project.id)!;
+    return { ...(request.apiToken ? toTokenProject(app.db, project) : toPublicProject(app.db, project)), runtime };
   });
 
   app.patch('/api/projects/:id', async (request, reply) => {

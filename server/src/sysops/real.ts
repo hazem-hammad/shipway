@@ -1,7 +1,7 @@
 import { execa } from 'execa';
 import { AbortedError } from '../lib/aborted-error.js';
-import { assertDomainName, assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
-import type { SysOps, UnitAction, UnitHealth, UnitStatus } from './types.js';
+import { assertDomainName, assertReadableUnit, assertSystemUnit, assertUnitName, assertUnitPattern } from './types.js';
+import type { SysOps, UnitAction, UnitHealth, UnitState, UnitStatus } from './types.js';
 
 const PHP_VERSION_RE = /^8\.[0-9]+$/;
 const MIN_JOURNAL_LINES = 1;
@@ -13,6 +13,55 @@ const CANCEL_FORCE_KILL_DELAY_MS = 5000;
 
 /** certbot waits 30 s for DNS and may queue behind a renewal. */
 const CERT_TIMEOUT_MS = 5 * 60_000;
+
+const UNIT_STATE_PROPERTIES = [
+  'ActiveState',
+  'SubState',
+  'NRestarts',
+  'ActiveEnterTimestamp',
+  'InactiveEnterTimestamp',
+  'MemoryCurrent',
+  'CPUUsageNSec',
+];
+
+/** What systemd prints for a counter it does not keep: `[not set]`, or the largest 64-bit number. */
+const UNSET_COUNTER = '18446744073709551615';
+
+/** The blocks of `systemctl show --timestamp=unix a b c`: one per unit, in the order asked for. */
+export function parseUnitStates(units: readonly string[], stdout: string): Map<string, UnitState> | null {
+  const blocks = stdout.trim().split(/\n\s*\n/);
+  if (blocks.length !== units.length) return null;
+
+  const states = new Map<string, UnitState>();
+  for (const [index, unit] of units.entries()) {
+    const values = new Map(
+      blocks[index]!.split('\n').map((line) => {
+        const at = line.indexOf('=');
+        return [line.slice(0, at), line.slice(at + 1).trim()] as const;
+      }),
+    );
+    const active = values.get('ActiveState');
+    if (!active) return null;
+    const counter = (key: string): number | null => {
+      const value = values.get(key) ?? '';
+      return /^\d+$/.test(value) && value !== UNSET_COUNTER ? Number(value) : null;
+    };
+    const time = (key: string): number | null => {
+      const seconds = Number(/^@(\d+)/.exec(values.get(key) ?? '')?.[1] ?? 0);
+      return seconds > 0 ? seconds * 1000 : null;
+    };
+    states.set(unit, {
+      active,
+      sub: values.get('SubState') ?? '',
+      restarts: counter('NRestarts') ?? 0,
+      activeSince: time('ActiveEnterTimestamp'),
+      inactiveSince: time('InactiveEnterTimestamp'),
+      memBytes: counter('MemoryCurrent'),
+      cpuNanos: counter('CPUUsageNSec'),
+    });
+  }
+  return states;
+}
 
 /** The lines of certbot's output that say what went wrong, without its boilerplate or the token. */
 export function certFailure(output: string, secret?: string): string {
@@ -106,6 +155,21 @@ export class RealSysOps implements SysOps {
       const state = /^ActiveState=(.+)$/m.exec(stdout)?.[1]?.trim();
       const restarts = /^NRestarts=(\d+)\s*$/m.exec(stdout)?.[1];
       return state === undefined || restarts === undefined ? null : { failed: state === 'failed', restarts: Number(restarts) };
+    } catch {
+      return null;
+    }
+  }
+
+  async unitStates(units: readonly string[]): Promise<Map<string, UnitState> | null> {
+    for (const unit of units) assertReadableUnit(unit);
+    if (units.length === 0) return new Map();
+    try {
+      const { stdout } = await this.run(
+        'systemctl',
+        ['show', '--timestamp=unix', `--property=${UNIT_STATE_PROPERTIES.join(',')}`, ...units],
+        { reject: false, timeout: 15_000 },
+      );
+      return parseUnitStates(units, stdout);
     } catch {
       return null;
     }
