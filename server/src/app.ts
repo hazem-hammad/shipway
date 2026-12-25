@@ -35,6 +35,7 @@ import { runtimeRoutes } from './routes/runtime.js';
 import { serverRoutes } from './routes/server.js';
 import { settingsRoutes } from './routes/settings.js';
 import { tokenRoutes } from './routes/tokens.js';
+import { usageRoutes } from './routes/usage.js';
 import { userRoutes } from './routes/users.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import { workerRoutes } from './routes/workers.js';
@@ -48,6 +49,7 @@ import { describeOutcome } from './services/notifybus.js';
 import { makeGitOps, type GitOps } from './services/git.js';
 import { GitHubService, resolveCloneUrl, type GithubAppConfig } from './services/github.js';
 import { DEFAULT_MAIL_TIMEOUT_MS } from './services/mailer.js';
+import { checkLocalSite, folderBytes, startProjectWatch, type ProjectWatchDeps, type ProjectWatchHandle } from './services/projectwatch.js';
 import { startServiceWatch, type ServiceWatchHandle } from './services/servicewatch.js';
 import { makeSysOps, type SysOps } from './sysops/index.js';
 
@@ -95,6 +97,9 @@ declare module 'fastify' {
     /** The 60s service-status poller's handle (Task 4), or `undefined` when it isn't running — see
      * `buildApp`'s `deps.serviceWatch` for when that is. `app.close()` stops it via an `onClose` hook. */
     serviceWatch: ServiceWatchHandle | undefined;
+    /** Watches each project on this server and samples what it uses, or `undefined` when it isn't
+     * running (tests that did not ask for it). */
+    projectWatch: ProjectWatchHandle | undefined;
     /** The hourly audit-retention purge timer's handle (Task 5), or `undefined` when it isn't
      * running — see `buildApp`'s `deps.auditPurge` for when that is. `app.close()` stops it via an
      * `onClose` hook. A purge also always runs once synchronously at boot regardless of this. */
@@ -221,6 +226,8 @@ export async function buildApp(
      * `intervalMs`, a fake `fetchImpl`) deterministically. In production this is never passed; the
      * poller always runs at `SERVICE_WATCH_INTERVAL_MS`. */
     serviceWatch?: { intervalMs: number };
+    /** Test-only: watches the projects under `NODE_ENV=test`, with these instead of the real ones. */
+    projectWatch?: { intervalMs: number } & Partial<Pick<ProjectWatchDeps, 'checkSite' | 'diskUsage' | 'now' | 'mailTransportFactory'>>;
     /** Test-only override: starts the Task 5 hourly audit-retention purge timer at this interval
      * instead of the default "skip entirely under `NODE_ENV=test`" behavior — lets tests drive it
      * deterministically via `.tick()`. In production this is never passed; the timer always runs at
@@ -536,6 +543,7 @@ export async function buildApp(
   await app.register(projectNotificationRoutes);
   await app.register(auditRoutes);
   await app.register(overviewRoutes);
+  await app.register(usageRoutes);
 
   // Serves the built web SPA (see `web/`, Task 22) when present. Guarded on existence so dev mode
   // — where `web/dist` may not exist yet, since `web` ships its own Vite dev server instead — never
@@ -632,6 +640,22 @@ export async function buildApp(
         })
       : undefined,
   );
+  app.decorate(
+    'projectWatch',
+    deps.projectWatch !== undefined || process.env.NODE_ENV !== 'test'
+      ? startProjectWatch({
+          db: app.db,
+          cfg,
+          sysops: app.sysops,
+          secretBox: app.secretBox,
+          fetchImpl,
+          intervalMs: SERVICE_WATCH_INTERVAL_MS,
+          checkSite: cfg.devMode ? null : checkLocalSite,
+          diskUsage: folderBytes,
+          ...deps.projectWatch,
+        })
+      : undefined,
+  );
   // The catch-all HTTPS vhost (see `renderDefaultVhost`). Installed at boot rather than only by
   // install.sh, so an install predating it picks it up on the next restart — without it nginx answers
   // any unmatched Host with whichever project vhost sorts first, and a deleted project's still-
@@ -649,6 +673,7 @@ export async function buildApp(
 
   app.addHook('onClose', () => {
     app.serviceWatch?.stop();
+    app.projectWatch?.stop();
   });
 
   // Hourly audit-retention purge timer (Task 5): same test-gating shape as the service-status

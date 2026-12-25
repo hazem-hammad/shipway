@@ -16,7 +16,7 @@ import type { ShipwayDb } from '../db/index.js';
 import { deployments, projects } from '../db/schema.js';
 import { getSetting } from '../db/settings.js';
 import type { SecretBox } from '../lib/secretbox.js';
-import { emitProjectEvent, type NotifyEvent, type NotifyOutcome } from './notifybus.js';
+import { emitProjectEvent, type DeployEvent, type NotifyOutcome } from './notifybus.js';
 import { buildDeployEmail } from './notifyemail.js';
 import type { TransportFactory } from './mailer.js';
 import { sendDeployNotification } from './notify.js';
@@ -66,7 +66,7 @@ export async function notifyDeployTerminal(
   // (see emitProjectEvent). Without a deployment row there's no project to notify, so it's skipped
   // rather than guessed at — the legacy webhook above has already had its turn either way.
   if (!deploymentRow) return { status: 'skipped', reason: `deployment ${String(p.deploymentId)} not found` };
-  const event: NotifyEvent = p.status === 'success' ? 'deploy_succeeded' : p.rolledBack ? 'deploy_rolled_back' : 'deploy_failed';
+  const event: DeployEvent = p.status === 'success' ? 'deploy_succeeded' : p.rolledBack ? 'deploy_rolled_back' : 'deploy_failed';
 
   // `p.message` means different things by status (see `DeployNotifyPayload`): on success it IS the
   // commit message, on failure it's a stage-failure summary. The email keeps those in separate

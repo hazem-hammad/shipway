@@ -47,7 +47,7 @@ describe('GET /api/projects/:id/notifications', () => {
 
     const body = res.json() as NotificationsResponse;
     expect(body.recipients).toEqual([]);
-    expect(body.events.map((e) => e.event)).toEqual(['deploy_failed', 'deploy_succeeded', 'deploy_canceled', 'deploy_rolled_back']);
+    expect(body.events.map((e) => e.event)).toEqual(['deploy_failed', 'deploy_succeeded', 'deploy_canceled', 'deploy_rolled_back', 'project_down', 'project_recovered']);
     expect(enabledEvents(body)).toEqual([]);
     expect(body.mailConfigured).toBe(false);
 

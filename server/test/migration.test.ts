@@ -114,7 +114,7 @@ describe('migrations 0005/0006 — fresh install', () => {
       .all()
       .map((row) => row.event)
       .sort();
-    expect(events).toEqual(['deploy_canceled', 'deploy_failed', 'deploy_rolled_back']);
+    expect(events).toEqual(['deploy_canceled', 'deploy_failed', 'deploy_rolled_back', 'project_down', 'project_recovered']);
 
     // No recipients are invented — an upgraded install still emails nobody until someone says so.
     expect(db.select().from(projectNotificationRecipients).all()).toHaveLength(0);

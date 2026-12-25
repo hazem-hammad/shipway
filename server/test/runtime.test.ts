@@ -32,7 +32,9 @@ function add(app: FastifyInstance, slug: string, type: 'php' | 'node' | 'nextjs'
 
 async function setup() {
   const sysops = new FakeStates(tmpDataDir());
-  return { sysops, ...(await buildOwnerApp({ sysops, queueRun: async () => {} })) };
+  const built = await buildOwnerApp({ sysops, queueRun: async () => {} });
+  built.app.cfg.appsDir = path.join(built.app.cfg.dataDir, 'apps');
+  return { sysops, ...built };
 }
 
 describe('runtime of a project', () => {

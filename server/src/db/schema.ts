@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { blob, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { blob, index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { ProjectOptions } from '../lib/projectoptions.js';
 
 /**
@@ -419,4 +419,39 @@ export const auditEvents = sqliteTable(
       .$defaultFn(() => Date.now()),
   },
   (table) => [index('audit_events_created_at_idx').on(table.createdAt), index('audit_events_action_idx').on(table.action)],
+);
+
+/**
+ * The outages that are open now, one row per part of a project (`app`, `site`, `worker:<name>`). Kept
+ * here and not in memory so that restarting Shipway never sends the same alert twice.
+ */
+export const projectAlerts = sqliteTable(
+  'project_alerts',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    projectId: integer('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    part: text('part').notNull(),
+    kind: text('kind', { enum: ['down', 'restarting'] }).notNull(),
+    since: integer('since', { mode: 'number' }).notNull(),
+  },
+  (table) => [uniqueIndex('project_alerts_project_part_unique').on(table.projectId, table.part)],
+);
+
+/** What a project used, sampled every few minutes and kept for a week. `NULL` is "not measured". */
+export const projectUsage = sqliteTable(
+  'project_usage',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    projectId: integer('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    at: integer('at', { mode: 'number' }).notNull(),
+    /** Percent of one core. */
+    cpuPct: real('cpu_pct'),
+    memBytes: integer('mem_bytes', { mode: 'number' }),
+    diskBytes: integer('disk_bytes', { mode: 'number' }),
+  },
+  (table) => [index('project_usage_project_at_idx').on(table.projectId, table.at)],
 );

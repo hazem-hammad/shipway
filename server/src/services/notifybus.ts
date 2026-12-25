@@ -23,14 +23,15 @@ import { projectNotificationEvents, projectNotificationRecipients } from '../db/
 import type { SecretBox } from '../lib/secretbox.js';
 import { getMailConfig, isMailConfigured, sendMail, type TransportFactory } from './mailer.js';
 
-export type NotifyEvent = 'deploy_failed' | 'deploy_succeeded' | 'deploy_canceled' | 'deploy_rolled_back';
+export type DeployEvent = 'deploy_failed' | 'deploy_succeeded' | 'deploy_canceled' | 'deploy_rolled_back';
+export type NotifyEvent = DeployEvent | 'project_down' | 'project_recovered';
 
 export interface EventMeta {
   label: string;
   description: string;
 }
 
-/** The four deploy events a project can subscribe to, with the label/description the project's
+/** The events a project can subscribe to, with the label/description the project's
  * Notifications card renders. */
 export const EVENTS: Record<NotifyEvent, EventMeta> = {
   deploy_failed: {
@@ -49,6 +50,14 @@ export const EVENTS: Record<NotifyEvent, EventMeta> = {
     label: 'Deploy rolled back',
     description: 'A health-check failure rolled the release back to the previous version.',
   },
+  project_down: {
+    label: 'Project down',
+    description: 'The site, the app or a queue worker went down or keeps restarting. Sent once for each outage.',
+  },
+  project_recovered: {
+    label: 'Project back up',
+    description: 'What went down is working again.',
+  },
 };
 
 export const EVENT_KEYS = Object.keys(EVENTS) as NotifyEvent[];
@@ -57,7 +66,7 @@ export const EVENT_KEYS = Object.keys(EVENTS) as NotifyEvent[];
  * the common case and the one nobody needs mail about, whereas a failure, a cancellation, or an
  * automatic rollback all mean someone should look. Recipients start empty, so a new project still
  * sends nothing at all until someone adds an address. */
-export const DEFAULT_SUBSCRIBED_EVENTS: NotifyEvent[] = ['deploy_failed', 'deploy_canceled', 'deploy_rolled_back'];
+export const DEFAULT_SUBSCRIBED_EVENTS: NotifyEvent[] = ['deploy_failed', 'deploy_canceled', 'deploy_rolled_back', 'project_down', 'project_recovered'];
 
 /**
  * What one `emitProjectEvent` call actually did. Returned rather than only logged so a caller can

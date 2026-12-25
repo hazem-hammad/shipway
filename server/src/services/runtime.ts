@@ -2,9 +2,12 @@
  * How each project is doing on this server right now. Read in one `systemctl show` for the whole
  * list, so the Projects page costs one command however many projects there are.
  */
+import { and, inArray } from 'drizzle-orm';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Config } from '../config.js';
+import type { ShipwayDb } from '../db/index.js';
+import { projectAlerts } from '../db/schema.js';
 import type { ProjectRow } from './addresses.js';
 import type { SysOps, UnitState } from '../sysops/types.js';
 import { unitNames } from '../system/templates.js';
@@ -12,7 +15,7 @@ import { unitNames } from '../system/templates.js';
 /**
  * - `running`: its process (or, for PHP, the PHP service that answers for it) is up
  * - `stopped`: it is here, and nothing runs it
- * - `crashed`: it failed, or it keeps being started again
+ * - `crashed`: it failed, it keeps being started again, or its site was found down
  * - `not_here`: this server has no release of it, only its settings
  * - `static`: files served by nginx, with no process to be up or down
  */
@@ -25,6 +28,7 @@ export interface ProjectRuntime {
 }
 
 export interface RuntimeDeps {
+  db: ShipwayDb;
   cfg: Config;
   sysops: SysOps;
 }
@@ -63,10 +67,25 @@ export async function readRuntimes(deps: RuntimeDeps, projects: readonly Project
   const units = [...new Set(here.map(mainUnit).filter((unit) => unit !== null))];
   const states = units.length > 0 ? await deps.sysops.unitStates(units) : null;
 
+  const outages = new Map(
+    deps.db
+      .select()
+      .from(projectAlerts)
+      .where(and(inArray(projectAlerts.projectId, here.map((project) => project.id)), inArray(projectAlerts.part, ['app', 'site'])))
+      .all()
+      .map((alert) => [alert.projectId, alert.since]),
+  );
+
   const runtimes = new Map<number, ProjectRuntime>(projects.map((project) => [project.id, { state: 'not_here' }]));
   for (const project of here) {
     const unit = mainUnit(project);
-    runtimes.set(project.id, unit === null ? { state: 'static' } : runtimeOf(states?.get(unit)));
+    if (unit === null) {
+      runtimes.set(project.id, { state: 'static' });
+      continue;
+    }
+    const runtime = runtimeOf(states?.get(unit));
+    const outage = outages.get(project.id);
+    runtimes.set(project.id, runtime.state === 'running' && outage !== undefined ? { state: 'crashed', ...at(outage) } : runtime);
   }
   return runtimes;
 }

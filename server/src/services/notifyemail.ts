@@ -10,10 +10,10 @@
  *
  * Pure and synchronous — no db, no network — so a caller's only failure mode is the send itself.
  */
-import type { NotifyEvent } from './notifybus.js';
+import type { DeployEvent } from './notifybus.js';
 
 /** Leads the body and distinguishes the outcome at a glance, including in a mailbox search. */
-const EVENT_MARKERS: Record<NotifyEvent, { label: string; marker: string }> = {
+const EVENT_MARKERS: Record<DeployEvent, { label: string; marker: string }> = {
   deploy_succeeded: { label: 'Deploy succeeded', marker: '[OK]' },
   deploy_failed: { label: 'Deploy failed', marker: '[FAILED]' },
   deploy_rolled_back: { label: 'Deploy rolled back', marker: '[ROLLED BACK]' },
@@ -21,7 +21,7 @@ const EVENT_MARKERS: Record<NotifyEvent, { label: string; marker: string }> = {
 };
 
 export interface DeployEmailInput {
-  event: NotifyEvent;
+  event: DeployEvent;
   projectId: number;
   /** The project's slug — leads the subject and appears in the body. */
   projectSlug: string;
