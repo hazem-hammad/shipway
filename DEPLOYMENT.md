@@ -154,7 +154,45 @@ diff /usr/local/bin/shipway-sysops /opt/shipway/setup/shipway-sysops
 sudo install -m 0755 -o root -g root /opt/shipway/setup/shipway-sysops /usr/local/bin/shipway-sysops
 ```
 
-Until then, everything that worked before keeps working, and adding a domain says that the root helper is older than this version of Shipway.
+Until then, everything that worked before keeps working. Adding a domain, running a command in the terminal and building a preview say that the root helper is older than this version of Shipway, and do nothing.
+
+After installing a helper that has the `project-run` command, check on the server itself that it closes a command off from everything but its project. Use the slug of any project deployed there; the script changes nothing:
+
+```bash
+sudo -u deployer bash /opt/shipway/setup/check-project-run.sh <project-slug>
+```
+
+Every line must say `ok`. If one says `FAIL`, leave the terminal and the previews off.
+
+### An existing server getting backups, alerts, previews and the terminal
+
+1. Run `update.sh` (or `deploy-local.sh`) as above. The database gets its new tables by itself.
+2. Install the root helper and run the check, as above. The sudo rules do not change for these features, and there is no new package or permanent unit: a command of the terminal or of a preview's build is a transient `shipway-run-<slug>-<id>.service` that systemd removes when it ends.
+3. For previews, give the GitHub App what it did not ask for when it was made: in GitHub, the App's settings > Permissions & events > Repository permissions > **Pull requests: Read-only**, and subscribe to the **Pull request** event. Then accept the new permission on each installation. An App made by this version has both already.
+4. The terminal is off until an admin turns it on in Settings > Instance, and previews until an admin turns them on in a project.
+
+### An existing server getting PHP 7.4
+
+Only `install.sh` installs PHP and the sudo rules, so on an existing server do it by hand, before updating:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y php7.4-{fpm,cli,mysql,pgsql,sqlite3,redis,mbstring,xml,curl,zip,gd,bcmath,intl,imagick} php{8.1,8.2,8.3,8.4}-imagick
+sudo install -d -m 0755 /opt/php/7.4/bin
+sudo ln -sf /usr/bin/php7.4 /opt/php/7.4/bin/php
+sudo cp /etc/php/8.3/fpm/conf.d/99-shipway.ini /etc/php/7.4/fpm/conf.d/99-shipway.ini
+sudo systemctl enable --now php7.4-fpm
+sudo systemctl restart php7.4-fpm
+```
+
+After the update, install the sudo rules, which let Shipway reload it:
+
+```bash
+sudo visudo -cf /opt/shipway/setup/sudoers.d-shipway
+sudo install -m 0440 -o root -g root /opt/shipway/setup/sudoers.d-shipway /etc/sudoers.d/shipway-sysops
+```
+
+A server without PHP 7.4 shows it as a service that is down.
 
 Database migrations run automatically the next time the process starts, there is no separate migrate step.
 
@@ -170,12 +208,14 @@ The dashboard's `index.html` is served `no-cache` and every fingerprinted asset 
 | `/var/lib/shipway/shipway.db` | Shipway's own SQLite database |
 | `/var/lib/shipway/secret.key` | Encryption key for env vars/secrets at rest (mode 0600) |
 | `/var/lib/shipway/session.key` | Session cookie signing/encryption key |
+| `/var/lib/shipway/backups/` | Database backups, one folder per database (mode 0700, no web server reaches it) |
 | `/var/deploy/apps/<slug>/` | One project's releases: `repo/` (bare git mirror), `releases/<timestamp>/`, `shared/` (persists across releases, including `.env`), `current` (symlink to the live release) |
 | `/var/deploy/logs/<slug>/<deployment-id>.log` | Per-deploy build/activate logs |
 | `/opt/node/<18\|20\|22>/bin/node` | Node runtimes, one directory per major version |
-| `/opt/php/<8.1\|8.2\|8.3\|8.4>/bin/php` | Version-pinned PHP shims used by project build/deploy scripts |
+| `/opt/php/<7.4\|8.1\|8.2\|8.3\|8.4>/bin/php` | Version-pinned PHP shims used by project build/deploy scripts |
 | `/etc/nginx/sites-available/shipway-*.conf`, `sites-enabled/` | Project (and the dashboard/Mailpit) vhosts |
 | `/etc/systemd/system/shipway-*.service` | Per-project app/worker units |
+| `/var/deploy/apps/<slug>-pr-<number>/` | The preview of a pull request, removed when it closes |
 | `/etc/systemd/system/shipway.service` | Shipway itself |
 | `/opt/phpmyadmin/` | phpMyAdmin, the MySQL console served at `ship.<base-domain>/db/phpmyadmin` |
 | `/opt/shipway-db-signon/signon.php` | The shim behind `ship.<base-domain>/db/signon.php` that opens phpMyAdmin already signed in to one database |
@@ -208,7 +248,9 @@ sudo tar -czf shipway-backup-$(date +%Y%m%d).tar.gz \
 
 Copy that archive off the server. `shipway.db` is a live SQLite database under WAL mode; stopping `shipway.service` first (`sudo systemctl stop shipway`) gives you a guaranteed-consistent snapshot, though a live copy is normally fine too since better-sqlite3's WAL checkpoints are frequent.
 
-There is no built-in backup scheduler. Cron the command above, or point your existing backup tooling at those same paths.
+Shipway does not schedule this archive itself: cron the command above, or point your existing backup tooling at those same paths.
+
+**The databases of the projects** are backed up by Shipway: a project > Data > Backups sets how often and how many to keep, makes one now, and downloads, restores or deletes one. A restore first makes a backup of the database as it is, and puts that one back if the restore fails. The files are in `/var/lib/shipway/backups/`, on the same disk as the databases, so copy that folder off the server too. MySQL events are not in them.
 
 **Also worth backing up separately: `/root/.shipway-install-secrets`.** It isn't needed to restore Shipway itself — the same MySQL/Postgres/Redis/Mailpit credentials it caches also end up in Shipway's own settings once `bootstrap.json` is imported on first boot — but losing it on a server that's already live changes what a future `install.sh` re-run can safely do: with the file missing, the installer can no longer tell whether `shipway_admin`'s live MySQL/Postgres password matches what Shipway has stored, so it refuses to guess (see "Lost `/root/.shipway-install-secrets` on an already-live server" below) instead of silently rotating into a broken state. Keep a copy and that scenario never comes up. It's plaintext root-only (mode 0600) credentials, so store the copy at least as carefully as you'd store the rest of this backup (encrypted at rest off-server).
 

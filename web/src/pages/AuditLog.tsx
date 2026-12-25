@@ -38,6 +38,7 @@ import {
   Rocket,
   Search,
   Settings as SettingsIcon,
+  SquareTerminal,
   Users as UsersIcon,
 } from 'lucide-react';
 import { ApiError, fetchAudit, putAuditConfig, type AuditCategory, type AuditConfig, type AuditEvent } from '../api';
@@ -102,6 +103,8 @@ const NAMESPACE_ICON: Record<string, ComponentType<{ size?: number; strokeWidth?
   cron: FolderGit2,
   worker: FolderGit2,
   database: DatabaseIcon,
+  preview: GitBranch,
+  terminal: SquareTerminal,
   user: UsersIcon,
   settings: SettingsIcon,
   audit: SettingsIcon,
@@ -126,7 +129,7 @@ function iconForAction(action: string): ComponentType<{ size?: number; strokeWid
 const DESTRUCTIVE_VERBS = new Set(['delete', 'drop', 'cancel', 'rollback', 'remove', 'revoke']);
 
 function isNoteworthy(action: string): boolean {
-  if (action === 'auth.login_failed') return true;
+  if (action === 'auth.login_failed' || action === 'project.down' || action === 'database.backup.failed') return true;
   const verb = action.split('.').pop() ?? '';
   return DESTRUCTIVE_VERBS.has(verb);
 }
@@ -190,6 +193,21 @@ const ACTION_SENTENCES: Record<string, (row: AuditEvent) => string> = {
   'database.create': (row) => `${row.actorName} created database ${row.targetName}`,
   'database.drop': (row) => `${row.actorName} dropped database ${row.targetName}`,
   'database.import': (row) => `${row.actorName} imported a SQL file into database ${row.targetName}`,
+  'database.backup': (row) => `${row.actorName} started a backup of database ${row.targetName}`,
+  'database.backup.schedule': (row) => `${row.actorName} changed the backup plan of database ${row.targetName}`,
+  'database.backup.download': (row) => `${row.actorName} downloaded a backup of database ${row.targetName}`,
+  'database.backup.delete': (row) => `${row.actorName} deleted a backup of database ${row.targetName}`,
+  'database.backup.failed': (row) => `A backup of database ${metaStr(row.meta, 'database') ?? row.targetName} failed`,
+  'database.restore': (row) => `${row.actorName} restored a backup into database ${row.targetName}`,
+  'preview.create': (row) => `${row.actorName} opened a preview of ${row.targetName}`,
+  'preview.remove': (row) => `${row.actorName} removed a preview of ${row.targetName}`,
+  'preview.settings': (row) => `${row.actorName} changed the previews of ${row.targetName}`,
+  'preview.env': (row) => `${row.actorName} updated the preview variables of ${row.targetName}`,
+  'project.down': (row) => `${row.targetName} went down`,
+  'project.recovered': (row) => `${row.targetName} is back up`,
+  'terminal.open': (row) => `${row.actorName} opened the terminal of ${row.targetName}`,
+  'terminal.run': (row) => `${row.actorName} ran a command in ${row.targetName}`,
+  'terminal.close': (row) => `The terminal ${row.actorName} opened in ${row.targetName} was closed`,
   'database.inject': (row) => `${row.actorName} added database ${row.targetName} to a project's environment`,
   'deploy.trigger': (row) => `${row.actorName} triggered a deploy of ${row.targetName}${viaToken(row)}`,
   'deploy.rollback': (row) => `${row.actorName} rolled back ${row.targetName}${viaToken(row)}`,

@@ -88,16 +88,22 @@ lucide-react, one line weight (`ICON_STROKE`), 16 to 18px, in the icon colour. A
 
 | Tab | Sections |
 |---|---|
-| Overview | domains with Add domain, last deployment, state, details |
-| Deployments | history, and each one's log |
+| Overview | domains with Add domain, last deployment, usage, state, details |
+| Deployments | history, and each one's log; previews of pull requests |
 | Domains | add, addresses, built-in address |
-| Logs | process, logs |
+| Logs | process, logs; terminal |
 | Environment | variables |
-| Data | databases |
+| Data | databases; backups |
 | Automation | deploy scripts, workers, cron jobs |
 | Settings | general, deploys, website, mail, delete project |
 
 They come from `web/src/pages/project/sections.tsx`. **To add a section, add one entry to `SECTIONS`**: a path, the tab it belongs to, a name, the types that have no use for it, and what it draws. A second row of links appears by itself when a tab has more than one section. **To add a part to the Overview, add it to `OVERVIEW_PANELS`**. Paths are in emails and bookmarks: add them, never change them. The three project settings sections stay mounted together, so moving between them never loses what was typed.
+
+A preview of a pull request is a project too, but its page has only the Overview, Deployments and Logs tabs and says where its settings are.
+
+**Usage** is three small charts, one measure each and one axis each, all in the primary colour: the value now in ink, its line under it, and what it was at the point the pointer is on. A line breaks where nothing was measured.
+
+**The terminal** runs one command at a time and says so. It is always dark, like the logs.
 
 **Settings** has its sections in a list on the left (above the content on a narrow screen).
 

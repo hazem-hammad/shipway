@@ -7,6 +7,7 @@
  */
 import type { ReactNode } from 'react';
 import type { Project, ProjectType } from '../../api';
+import BackupsTab from './Backups';
 import CronTab from './Cron';
 import DangerTab from './Danger';
 import DatabaseTab from './Database';
@@ -16,9 +17,12 @@ import DomainsTab from './Domains';
 import EnvEditorTab from './EnvEditor';
 import LogsTab from './Logs';
 import Overview from './Overview';
+import PreviewsTab from './Previews';
 import ScriptsTab from './Scripts';
 import SettingsTab from './Settings';
 import SmtpTab from './Smtp';
+import TerminalTab from './Terminal';
+import UsagePanel from './Usage';
 import WorkersTab from './Workers';
 
 export type SectionGroup = 'overview' | 'deployments' | 'domains' | 'logs' | 'environment' | 'data' | 'automation' | 'settings';
@@ -57,13 +61,13 @@ export const SECTIONS: ProjectSection[] = [
     label: 'History',
     render: (project, rest) => (rest === '' ? <DeploymentsTab projectId={project.id} /> : <DeploymentLogPage key={rest} deploymentId={Number(rest)} />),
   },
-  // Previews: { path: '/previews', group: 'deployments', label: 'Previews', … }
+  { path: '/previews', group: 'deployments', label: 'Previews', render: (project) => <PreviewsTab projectId={project.id} /> },
   { path: '/domains', group: 'domains', label: 'Domains', render: (project) => <DomainsTab projectId={project.id} /> },
   { path: '/logs', group: 'logs', label: 'Logs', render: (project) => <LogsTab projectId={project.id} /> },
-  // Terminal: { path: '/terminal', group: 'logs', label: 'Terminal', … }
+  { path: '/terminal', group: 'logs', label: 'Terminal', render: (project) => <TerminalTab projectId={project.id} /> },
   { path: '/environment', group: 'environment', label: 'Environment', render: (project) => <EnvEditorTab projectId={project.id} /> },
   { path: '/database', group: 'data', label: 'Databases', hiddenFor: NOT_NEXT, render: (project) => <DatabaseTab projectId={project.id} /> },
-  // Backups: { path: '/backups', group: 'data', label: 'Backups', … }
+  { path: '/backups', group: 'data', label: 'Backups', hiddenFor: NOT_NEXT, render: (project) => <BackupsTab projectId={project.id} /> },
   { path: '/scripts', group: 'automation', label: 'Deploy scripts', render: (project) => <ScriptsTab projectId={project.id} /> },
   { path: '/workers', group: 'automation', label: 'Workers', hiddenFor: NOT_NEXT, render: (project) => <WorkersTab projectId={project.id} /> },
   { path: '/cron', group: 'automation', label: 'Cron jobs', hiddenFor: NOT_NEXT, render: (project) => <CronTab projectId={project.id} /> },
@@ -75,10 +79,13 @@ export const SECTIONS: ProjectSection[] = [
 ];
 
 /** Extra parts of the Overview, under the last deployment. Each one draws its own card. */
-export const OVERVIEW_PANELS: { key: string; render: (project: Project) => ReactNode }[] = [];
+export const OVERVIEW_PANELS: { key: string; render: (project: Project) => ReactNode }[] = [{ key: 'usage', render: (project) => <UsagePanel project={project} /> }];
 
-export function sectionsFor(type: ProjectType): ProjectSection[] {
-  return SECTIONS.filter((section) => !section.hiddenFor?.includes(type));
+/** A preview of a pull request is set up on its project: its own page only shows how it is doing. */
+const PREVIEW_PATHS = ['/', '/deployments', '/logs', '/terminal'];
+
+export function sectionsFor(project: Pick<Project, 'type' | 'previewOf'>): ProjectSection[] {
+  return SECTIONS.filter((section) => !section.hiddenFor?.includes(project.type) && (!project.previewOf || PREVIEW_PATHS.includes(section.path)));
 }
 
 /** The section at an address, and what follows its path there (a deployment's id). */

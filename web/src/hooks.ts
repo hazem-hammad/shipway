@@ -2,6 +2,11 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import {
   apiFetch,
   fetchAuditConfig,
+  fetchConsole,
+  fetchDatabaseBackups,
+  fetchPreviewEnv,
+  fetchProjectPreviews,
+  fetchProjectUsage,
   fetchBaseDomains,
   fetchCronJobs,
   fetchDatabases,
@@ -41,6 +46,7 @@ import {
   type BaseDomains,
   type CloudflareVerifyResult,
   type CronJobsResponse,
+  type DatabaseBackups,
   type DatabaseListItem,
   type DbConnection,
   type Deployment,
@@ -58,7 +64,9 @@ import {
   type ProjectDomains,
   type ProjectListItem,
   type ProjectLogs,
+  type ProjectPreviews,
   type ProjectProcess,
+  type ProjectUsage,
   type Role,
   type ServerStats,
   type ServicesInfo,
@@ -356,4 +364,41 @@ export function useProjectLogs(projectId: number, source: string | undefined, li
 
 export function useProjectProcess(projectId: number): UseQueryResult<ProjectProcess> {
   return useQuery({ queryKey: ['project-process', projectId], queryFn: () => fetchProjectProcess(projectId), refetchInterval: 10_000 });
+}
+
+/** A new sample is taken every few minutes, so there is no use in asking more often. */
+export function useProjectUsage(projectId: number, hours: number): UseQueryResult<ProjectUsage> {
+  return useQuery({
+    queryKey: ['project-usage', projectId, hours],
+    queryFn: () => fetchProjectUsage(projectId, hours),
+    refetchInterval: 60_000,
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === projectId ? previous : undefined),
+  });
+}
+
+/** Polls while a backup or a restore is running. */
+export function useDatabaseBackups(databaseId: number): UseQueryResult<DatabaseBackups> {
+  return useQuery({
+    queryKey: ['database-backups', databaseId],
+    queryFn: () => fetchDatabaseBackups(databaseId),
+    refetchInterval: (query) => (query.state.data?.busy ? 2_000 : 60_000),
+  });
+}
+
+/** Polls faster while a preview is being made, deployed or removed. */
+export function useProjectPreviews(projectId: number): UseQueryResult<ProjectPreviews> {
+  return useQuery({
+    queryKey: ['project-previews', projectId],
+    queryFn: () => fetchProjectPreviews(projectId),
+    refetchInterval: (query) =>
+      query.state.data?.previews.some((preview) => preview.status === 'removing' || isPendingDeploymentStatus(preview.lastDeployment?.status)) ? 3_000 : 30_000,
+  });
+}
+
+export function usePreviewEnv(projectId: number): UseQueryResult<{ envText: string }> {
+  return useQuery({ queryKey: ['preview-env', projectId], queryFn: () => fetchPreviewEnv(projectId) });
+}
+
+export function useConsole(projectId: number): UseQueryResult<{ refusal: string | null }> {
+  return useQuery({ queryKey: ['console', projectId], queryFn: () => fetchConsole(projectId) });
 }

@@ -73,10 +73,12 @@ function DomainsPanel({ project }: { project: Project }) {
       <div className="px-4 py-2.5 sm:px-5">
         <PanelHeader title="Domains">
           <div className="flex items-center gap-3">
-            <Link href="/domains" className={LINK}>
-              Manage
-            </Link>
-            {canEdit && !adding && (
+            {!project.previewOf && (
+              <Link href="/domains" className={LINK}>
+                Manage
+              </Link>
+            )}
+            {canEdit && !project.previewOf && !adding && (
               <Button size="sm" onClick={() => setAdding(true)}>
                 <Plus size={15} strokeWidth={2.25} aria-hidden />
                 Add domain
@@ -243,9 +245,11 @@ function Details({ project }: { project: Project }) {
   return (
     <Card className="pt-3! sm:pt-3!">
       <PanelHeader title="Details">
-        <Link href="/settings" className={LINK}>
-          Edit
-        </Link>
+        {!project.previewOf && (
+          <Link href="/settings" className={LINK}>
+            Edit
+          </Link>
+        )}
       </PanelHeader>
       <dl className="mt-1 grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 text-sm">
         {rows.map((row) => (

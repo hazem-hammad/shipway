@@ -5,10 +5,13 @@
  * the original Server page's ruling: label left, thin bar center, value right in mono — this is a
  * glance-at-a-glance ops view, not a dashboard trying to impress.
  */
-import { Cpu, Server } from 'lucide-react';
-import { Card, CardHeader, ICON_STROKE, Skeleton, StatusDot, type StatusDotStatus } from '../../components/ui';
-import { useServerStats } from '../../hooks';
-import type { ServerStats } from '../../api';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Cpu, Server, SquareTerminal } from 'lucide-react';
+import { Card, CardHeader, ICON_STROKE, Skeleton, StatusDot, Toggle, type StatusDotStatus } from '../../components/ui';
+import { useIsAdmin, useServerStats, useSettings } from '../../hooks';
+import { putSettings, type ServerStats } from '../../api';
+import { errorMessage } from '../project/form';
 
 const UNIT_STATUS: Record<ServerStats['services'][number]['status'], StatusDotStatus> = {
   active: 'ok',
@@ -76,8 +79,51 @@ export default function InstanceSection() {
         </div>
       </Card>
 
+      <TerminalCard />
+
       {statsQuery.data && <p className="font-mono text-xs text-soft">Shipway v{statsQuery.data.shipwayVersion}</p>}
     </div>
+  );
+}
+
+function TerminalCard() {
+  const settings = useSettings();
+  const canEdit = useIsAdmin();
+  const queryClient = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function change(terminal_enabled: boolean) {
+    setSaving(true);
+    setError(null);
+    try {
+      queryClient.setQueryData(['settings'], await putSettings({ terminal_enabled }));
+      await queryClient.invalidateQueries({ queryKey: ['console'] });
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save. Try again.'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader
+        icon={<SquareTerminal size={20} strokeWidth={ICON_STROKE} />}
+        title="Terminal"
+        description="Lets admins run commands in a project from its Logs tab. Commands run as the app user, see that project only, and are kept in the audit log."
+        action={
+          settings.data && (
+            <Toggle checked={settings.data.terminal_enabled} disabled={!canEdit || saving} onChange={(next) => void change(next)} aria-label="Terminal" />
+          )
+        }
+      />
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {error}
+        </p>
+      )}
+    </Card>
   );
 }
 

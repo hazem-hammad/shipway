@@ -73,7 +73,7 @@ export default function ProjectLayout() {
   }
 
   const project = projectQuery.data;
-  const sections = sectionsFor(project.type);
+  const sections = sectionsFor(project);
   const current = findSection(sections, location);
 
   return (
@@ -89,6 +89,16 @@ export default function ProjectLayout() {
       </nav>
 
       <Header project={project} deploying={deploying} onDeploy={() => void handleDeploy()} />
+
+      {project.previewOf && (
+        <p className="mt-3 text-sm text-soft">
+          A preview of a pull request. Its settings are on{' '}
+          <Link href={`~/projects/${String(project.previewOf)}/previews`} className="rounded font-medium text-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+            its project
+          </Link>
+          .
+        </p>
+      )}
 
       {deployError && (
         <p role="alert" className="mt-3 text-sm text-danger">

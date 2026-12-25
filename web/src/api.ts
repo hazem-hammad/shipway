@@ -114,6 +114,8 @@ export interface Settings {
   cloudflare_zone_id: string | null;
   notify_webhook_url: string | null;
   notify_on_success: boolean | null;
+  /** Whether admins can run commands in a project from the dashboard. */
+  terminal_enabled: boolean;
   github_app: { configured: boolean };
 }
 
@@ -125,6 +127,7 @@ export interface SettingsUpdate {
   cloudflare_zone_id?: string;
   notify_webhook_url?: string;
   notify_on_success?: boolean;
+  terminal_enabled?: boolean;
 }
 
 /**
@@ -361,6 +364,8 @@ export interface Project {
   builtInDomain: string | null;
   /** Absent when the server does not know; the pages then show nothing for it. */
   runtime?: ProjectRuntime;
+  /** The project this one is a pull request's preview of. */
+  previewOf?: number | null;
   createdAt: number;
 }
 
@@ -1207,11 +1212,18 @@ export function revokeApiToken(id: number): Promise<void> {
 
 // ---- Project notifications (per-project email recipients) ----
 
-/** The four deploy events a project can email its recipients about. Notifications are a PER-PROJECT
+/** The events a project can email its recipients about. Notifications are a PER-PROJECT
  * feature: the instance-wide delivery-channel API is gone, and with it webhook/Teams delivery and
  * the host-wide `service_down`/`service_recovered` events (those transitions still appear in the
  * Audit Log). See `server/src/services/notifybus.ts`. */
-export type NotifyEvent = 'deploy_failed' | 'deploy_succeeded' | 'deploy_canceled' | 'deploy_rolled_back';
+export type NotifyEvent =
+  | 'deploy_failed'
+  | 'deploy_succeeded'
+  | 'deploy_canceled'
+  | 'deploy_rolled_back'
+  | 'project_down'
+  | 'project_recovered'
+  | 'backup_failed';
 
 export interface ProjectNotificationEvent {
   event: NotifyEvent;
@@ -1459,3 +1471,144 @@ export function createDeployHook(projectId: number): Promise<{ path: string }> {
 export function removeDeployHook(projectId: number): Promise<void> {
   return apiFetch<void>(`/api/projects/${String(projectId)}/deploy-hook`, { method: 'DELETE' });
 }
+
+// ---- Usage ----
+
+export interface UsageSample {
+  at: number;
+  /** Percent of one core. `null` when it could not be measured. */
+  cpuPct: number | null;
+  memBytes: number | null;
+  diskBytes: number | null;
+}
+
+export interface ProjectUsage {
+  /** What CPU and memory count: the app, only the workers (PHP), or nothing. */
+  measured: 'app' | 'workers' | 'none';
+  memLimitBytes: number | null;
+  now: UsageSample | null;
+  history: UsageSample[];
+  /** What is down now. `part` is `app`, `site` or `worker:<name>`. */
+  alerts: { part: string; kind: 'down' | 'restarting'; since: number }[];
+}
+
+export function fetchProjectUsage(projectId: number, hours: number): Promise<ProjectUsage> {
+  return apiFetch<ProjectUsage>(`/api/projects/${String(projectId)}/usage?hours=${String(hours)}`);
+}
+
+// ---- Database backups ----
+
+export interface BackupSchedule {
+  frequency: 'off' | 'hourly' | 'daily' | 'weekly';
+  /** In the server's own time. */
+  hour: number;
+  /** 0 is Sunday. */
+  weekday: number;
+  keep: number;
+}
+
+export interface DatabaseBackup {
+  id: number;
+  /** `safety` is the one taken by itself before a restore. */
+  kind: 'scheduled' | 'manual' | 'safety';
+  status: 'running' | 'success' | 'failed';
+  error: string | null;
+  bytes: number | null;
+  createdBy: string;
+  startedAt: number;
+  finishedAt: number | null;
+  hasFile: boolean;
+}
+
+export interface DatabaseBackups {
+  schedule: BackupSchedule;
+  timeZone: string;
+  busy: boolean;
+  backups: DatabaseBackup[];
+  /** The last restore. `put_back`: it failed, and the database is as it was before. */
+  restore: { status: 'running' | 'success' | 'put_back' | 'failed'; error: string | null; startedAt: number; finishedAt: number | null } | null;
+}
+
+export function fetchDatabaseBackups(databaseId: number): Promise<DatabaseBackups> {
+  return apiFetch<DatabaseBackups>(`/api/databases/${String(databaseId)}/backups`);
+}
+
+export function putBackupSchedule(databaseId: number, body: BackupSchedule): Promise<BackupSchedule> {
+  return apiFetch<BackupSchedule>(`/api/databases/${String(databaseId)}/backups/schedule`, { method: 'PUT', body });
+}
+
+export function startBackup(databaseId: number): Promise<DatabaseBackup> {
+  return apiFetch<DatabaseBackup>(`/api/databases/${String(databaseId)}/backups`, { method: 'POST' });
+}
+
+export function restoreBackup(id: number, confirmName: string): Promise<void> {
+  return apiFetch<void>(`/api/backups/${String(id)}/restore`, { method: 'POST', body: { confirmName } });
+}
+
+export function deleteBackup(id: number): Promise<void> {
+  return apiFetch<void>(`/api/backups/${String(id)}`, { method: 'DELETE' });
+}
+
+// ---- Previews of pull requests ----
+
+export interface ProjectPreview {
+  prNumber: number;
+  title: string;
+  branch: string;
+  pullRequestUrl: string;
+  /** `active` has a copy of its own; the others say why not in `reason`. */
+  status: 'active' | 'waiting' | 'failed' | 'removing';
+  reason: string | null;
+  projectId: number | null;
+  url: string | null;
+  runtime: ProjectRuntime | null;
+  lastDeployment: { id: number; status: DeploymentStatus; commitSha: string | null; finishedAt: number | null } | null;
+  createdAt: number;
+}
+
+export interface ProjectPreviews {
+  enabled: boolean;
+  limit: number;
+  maxLimit: number;
+  /** Why this project cannot have previews; `null` when it can. */
+  refusal: string | null;
+  envSet: boolean;
+  /** The names of the project's own variables, never their values. */
+  projectEnvKeys: string[];
+  previews: ProjectPreview[];
+}
+
+export function fetchProjectPreviews(projectId: number): Promise<ProjectPreviews> {
+  return apiFetch<ProjectPreviews>(`/api/projects/${String(projectId)}/previews`);
+}
+
+export function putProjectPreviews(projectId: number, body: { enabled: boolean; limit: number }): Promise<void> {
+  return apiFetch<void>(`/api/projects/${String(projectId)}/previews`, { method: 'PUT', body });
+}
+
+export function fetchPreviewEnv(projectId: number): Promise<{ envText: string }> {
+  return apiFetch<{ envText: string }>(`/api/projects/${String(projectId)}/previews/env`);
+}
+
+export function putPreviewEnv(projectId: number, envText: string): Promise<void> {
+  return apiFetch<void>(`/api/projects/${String(projectId)}/previews/env`, { method: 'PUT', body: { envText } });
+}
+
+export function removePreview(projectId: number, prNumber: number): Promise<void> {
+  return apiFetch<void>(`/api/projects/${String(projectId)}/previews/${String(prNumber)}`, { method: 'DELETE' });
+}
+
+// ---- Terminal ----
+
+/** Why the terminal cannot be opened here by this person, or `null`. The same address opens it as a socket. */
+export function fetchConsole(projectId: number): Promise<{ refusal: string | null }> {
+  return apiFetch<{ refusal: string | null }>(`/api/projects/${String(projectId)}/console`);
+}
+
+/** Mirrors `ConsoleMessage` in `server/src/services/console.ts`. */
+export type ConsoleMessage =
+  | { type: 'ready' }
+  | { type: 'output'; text: string }
+  | { type: 'exit'; code: number; note?: string }
+  | { type: 'error'; error: string }
+  | { type: 'closed'; reason: string };
