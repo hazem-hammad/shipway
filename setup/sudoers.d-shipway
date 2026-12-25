@@ -41,7 +41,8 @@ deployer ALL=(root) NOPASSWD: /usr/sbin/nginx -t
 deployer ALL=(root) NOPASSWD: /usr/bin/systemctl reload nginx
 
 # php-fpm: reload clears opcache after a php deploy. One rule per version
-# Shipway supports (spec: PHP 8.1-8.4 side by side via ondrej/php).
+# Shipway supports (PHP 7.4 and 8.1-8.4 side by side via ondrej/php).
+deployer ALL=(root) NOPASSWD: /usr/bin/systemctl reload php7.4-fpm
 deployer ALL=(root) NOPASSWD: /usr/bin/systemctl reload php8.1-fpm
 deployer ALL=(root) NOPASSWD: /usr/bin/systemctl reload php8.2-fpm
 deployer ALL=(root) NOPASSWD: /usr/bin/systemctl reload php8.3-fpm

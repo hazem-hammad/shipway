@@ -115,7 +115,7 @@ describe('POST /api/projects', () => {
       installCmd: NODE_INSTALL_CMD,
       buildCmd: NODE_BUILD_CMD,
       startCmd: NODE_START_CMD,
-      sharedPaths: [],
+      sharedPaths: ['storage', 'uploads'],
       healthCheckPath: null,
       autoDeploy: true,
       smtpMode: 'mailpit',
@@ -557,6 +557,22 @@ describe('GET /api/projects/:id', () => {
 });
 
 describe('PATCH /api/projects/:id', () => {
+  it('accepts safe sharedPaths and rejects ones that could delete data', async () => {
+    const { app, cookie } = await buildProjectsTestApp();
+    const create = await app.inject({ method: 'POST', url: '/api/projects', headers: { cookie }, payload: NODE_PAYLOAD });
+    const patch = (sharedPaths: string[]) =>
+      app.inject({ method: 'PATCH', url: `/api/projects/${String(create.json().id)}`, headers: { cookie }, payload: { sharedPaths } });
+
+    for (const bad of [['..'], ['a/../..'], ['/etc'], [''], ['a/.'], ['storage/'], ['.env'], ['storage', 'storage/uploads'], ['a', 'a']]) {
+      expect((await patch(bad)).statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    const ok = await patch(['public/uploads', 'storage', 'storage-private']);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().sharedPaths).toEqual(['public/uploads', 'storage', 'storage-private']);
+
+    await app.close();
+  });
+
   it('updates an editable field', async () => {
     const { app, cookie } = await buildProjectsTestApp();
     const create = await app.inject({ method: 'POST', url: '/api/projects', headers: { cookie }, payload: PHP_PAYLOAD });
@@ -1396,6 +1412,39 @@ describe('PATCH /api/projects/:id/subdomain', () => {
     expect(res.json().envRewritten).toBe(false);
     const env = await app.inject({ method: 'GET', url: `/api/projects/${String(id)}/env`, headers: { cookie } });
     expect(env.json().content).toBe('DB_HOST=127.0.0.1\n');
+
+    await app.close();
+  });
+
+  it('lets a new project take an address whose slug belongs to a project that has moved away', async () => {
+    const { app, cookie } = await buildProjectsTestApp();
+    const id = await createStatic(app, cookie, 'shop');
+    const moved = await app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${String(id)}/subdomain`,
+      headers: { cookie },
+      payload: { subdomain: 'store' },
+    });
+    expect(moved.statusCode).toBe(200);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie },
+      payload: { name: 'shop', slug: 'shop', repo: 'acme/shop-two', branch: 'main', type: 'static' },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ slug: 'shop-2', subdomain: 'shop' });
+
+    // The address the first project moved TO is occupied, even though no slug matches it.
+    const taken = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie },
+      payload: { name: 'store', slug: 'store', repo: 'acme/store', branch: 'main', type: 'static' },
+    });
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json()).toEqual({ error: 'subdomain already in use' });
 
     await app.close();
   });

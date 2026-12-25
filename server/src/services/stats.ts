@@ -49,6 +49,7 @@ export function parseDfOutput(stdout: string): { totalGb: number; usedGb: number
  * `service_down`/`service_recovered` bus messages instead of duplicating the map. */
 export const SERVICE_NAMES: Record<SystemUnit, string> = {
   nginx: 'Nginx',
+  'php7.4-fpm': 'PHP-FPM 7.4',
   'php8.1-fpm': 'PHP-FPM 8.1',
   'php8.2-fpm': 'PHP-FPM 8.2',
   'php8.3-fpm': 'PHP-FPM 8.3',

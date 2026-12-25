@@ -211,6 +211,13 @@ describe('renderNginxVhost — php', () => {
     expect(() => renderNginxVhost({ ...input, phpVersion: undefined })).toThrow();
     expect(() => renderNginxVhost({ ...input, phpVersion: '' })).toThrow();
     expect(() => renderNginxVhost({ ...input, phpVersion: '8.3; rm -rf /' })).toThrow();
+    expect(() => renderNginxVhost({ ...input, phpVersion: '7.3' })).toThrow();
+  });
+
+  it('accepts the legacy PHP 7.4 alongside 8.x', () => {
+    expect(renderNginxVhost({ ...input, phpVersion: '7.4' })).toContain(
+      'fastcgi_pass unix:/run/php/php7.4-fpm.sock;',
+    );
   });
 
   it('denies dotfile requests (.env, .git, etc.) except /.well-known/, before the other locations', () => {

@@ -26,13 +26,13 @@ import {
   type ProjectNotifications,
 } from '../../api';
 import { useDatabases, useProject, useProjectNotifications } from '../../hooks';
-import { Badge, Button, Card, CardHeader, Checkbox, Chip, Field, ICON_STROKE, Input, Select, Skeleton, Tabs } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, Checkbox, Chip, Field, ICON_STROKE, Input, Select, Skeleton, Tabs, Textarea } from '../../components/ui';
 import { slugify, SLUG_RE } from '../../lib/slug';
 import { errorMessage, type ProvisionError, SaveRow, ToggleRow } from './form';
 import { AccessCard, DeployHookCard, LimitsCard, SourceCard, WebCard } from './Options';
 import { IDENTIFIER_RE, isReservedDbName } from '../../../../server/src/services/dbconn.js';
 
-const PHP_VERSIONS = ['8.1', '8.2', '8.3', '8.4'];
+const PHP_VERSIONS = ['7.4', '8.1', '8.2', '8.3', '8.4'];
 const NODE_VERSIONS = ['18', '20', '22'];
 const DEFAULT_PHP_VERSION = '8.3';
 const DEFAULT_NODE_VERSION = '22';
@@ -365,6 +365,7 @@ function BuildRuntimeCard({ project, onSaved }: { project: Project; onSaved: () 
   const [installCmd, setInstallCmd] = useState(project.installCmd ?? '');
   const [buildCmd, setBuildCmd] = useState(project.buildCmd ?? '');
   const [startCmd, setStartCmd] = useState(project.startCmd ?? '');
+  const [sharedPaths, setSharedPaths] = useState(project.sharedPaths.join('\n'));
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -391,6 +392,9 @@ function BuildRuntimeCard({ project, onSaved }: { project: Project; onSaved: () 
       ...(showPublicDir ? { publicDir } : {}),
       ...(project.type === 'php' ? { phpVersion } : {}),
       ...(isNodeLike ? { nodeVersion, startCmd } : {}),
+      ...(project.type === 'static'
+        ? {}
+        : { sharedPaths: sharedPaths.split('\n').map((line) => line.trim().replace(/\/+$/, '')).filter((line) => line !== '') }),
     };
 
     try {
@@ -458,6 +462,20 @@ function BuildRuntimeCard({ project, onSaved }: { project: Project; onSaved: () 
         {showPublicDir && (
           <Field label="Public directory" hint={RUNTIME_HINT}>
             <Input mono value={publicDir} onChange={(event) => change(setPublicDir)(event.target.value)} />
+          </Field>
+        )}
+
+        {project.type !== 'static' && (
+          <Field
+            label="Persistent folders"
+            hint="Folders the app writes uploads to, one per line, relative to the project root. Anything written elsewhere is lost on the next deploy. Applies from the next deploy."
+          >
+            <Textarea
+              mono
+              placeholder={'storage\nuploads'}
+              value={sharedPaths}
+              onChange={(event) => change(setSharedPaths)(event.target.value)}
+            />
           </Field>
         )}
 
