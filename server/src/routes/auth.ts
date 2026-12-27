@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { users } from '../db/schema.js';
+import { activeUser } from '../lib/authz.js';
 import { hashPassword, verifyPassword } from '../lib/passwords.js';
 import { recordAudit } from '../services/audit.js';
 
@@ -162,12 +163,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/api/auth/me', async (request, reply) => {
-    const userId = request.session.get('userId');
-    if (userId === undefined) {
-      return reply.code(401).send({ error: 'unauthorized' });
-    }
-
-    const user = app.db.select().from(users).where(eq(users.id, userId)).get();
+    const user = activeUser(app.db, request.session.get('userId'));
     if (!user) {
       return reply.code(401).send({ error: 'unauthorized' });
     }

@@ -12,6 +12,7 @@ import { DeployLogger } from '../src/deploy/logger.js';
 import type { DeployQueueDeps } from '../src/deploy/queue.js';
 import { FakeDnsClient } from '../src/services/cloudflare.js';
 import { DevSysOps } from '../src/sysops/dev.js';
+import { createMember } from './helpers.js';
 
 // ---------------------------------------------------------------------------
 // fixture / test-double helpers
@@ -534,6 +535,35 @@ describe('WS /api/deployments/:id/logs/stream', () => {
     await closePromise;
 
     ws.terminate();
+    await app.close();
+  }, 20000);
+
+  it('closes a log that is already open when the person watching it is removed', async () => {
+    const dataDir = tmpDataDir();
+    const cfg = loadConfig({ SHIPWAY_DEV: '1', SHIPWAY_DATA_DIR: dataDir });
+    const dns = new FakeDnsClient();
+    const controllable = new ControllableStreamingRun();
+    const app = await buildApp(cfg, { sysops: new DevSysOps(path.join(dataDir, 'system')), dns: () => dns, queueRun: controllable.run });
+    const cookie = sessionCookie(await app.inject({ method: 'POST', url: '/api/setup/admin', payload: ADMIN }));
+    await app.inject({ method: 'PUT', url: '/api/settings', headers: { cookie }, payload: { base_domain: 'apps.example.com', server_ip: '203.0.113.10' } });
+    const projectId = await createProject(app, cookie);
+    const member = await createMember(app);
+    const port = await listenApp(app);
+    const { deploymentId } = (await app.inject({ method: 'POST', url: `/api/projects/${projectId}/deploy`, headers: { cookie } })).json() as { deploymentId: number };
+
+    const ws = new WebSocket(`ws://127.0.0.1:${String(port)}/api/deployments/${String(deploymentId)}/logs/stream`, { headers: { cookie: member.cookie } });
+    const received: string[] = [];
+    ws.on('message', (data: Buffer) => received.push(data.toString('utf8')));
+    await onceEvent(ws, 'message');
+    expect((await app.inject({ method: 'DELETE', url: `/api/users/${member.userId}`, headers: { cookie } })).statusCode).toBe(204);
+
+    const closed = onceEvent(ws, 'close');
+    controllable.releaseLive();
+    await closed;
+    // The first message is what was already in the file; the line written after they left never came.
+    expect(received).toHaveLength(1);
+
+    controllable.finish();
     await app.close();
   }, 20000);
 

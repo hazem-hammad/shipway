@@ -6,7 +6,8 @@
  * or the first `POST /api/setup/admin` caller — see `db/index.ts` and `routes/auth.ts`) who alone
  * can touch other admins (Task 3).
  */
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import type { ShipwayDb } from '../db/index.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { users } from '../db/schema.js';
 import { currentUserId } from './apitokens.js';
@@ -18,6 +19,15 @@ const ROLE_RANK: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
 /** `true` when `role` meets or exceeds `min` in the member < admin < owner ordering. */
 export function roleAtLeast(role: Role, min: Role): boolean {
   return ROLE_RANK[role] >= ROLE_RANK[min];
+}
+
+/**
+ * The person a session cookie belongs to, or `undefined` when they are no longer an active member.
+ * A cookie cannot be taken back, so everything that trusts one has to look its owner up.
+ */
+export function activeUser(db: ShipwayDb, userId: number | undefined): typeof users.$inferSelect | undefined {
+  if (userId === undefined) return undefined;
+  return db.select().from(users).where(and(eq(users.id, userId), eq(users.status, 'active'))).get();
 }
 
 /** Whether the calling user's role, read from the db now, meets `min`. No user counts as a member. */

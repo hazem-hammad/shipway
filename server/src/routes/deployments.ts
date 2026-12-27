@@ -308,8 +308,12 @@ export async function deploymentRoutes(app: FastifyInstance): Promise<void> {
       return;
     }
 
+    // Asked again for every line: the person may be removed, or lose the project, while it is open.
     const onLine = (line: string): void => {
-      if (socket.readyState === socket.OPEN) {
+      if (!canAccessProject(app.db, currentUserId(request), row.projectId)) {
+        cleanup();
+        socket.close();
+      } else if (socket.readyState === socket.OPEN) {
         socket.send(line);
       }
     };

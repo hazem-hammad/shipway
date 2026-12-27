@@ -15,6 +15,7 @@ import { DeployQueue, type DeployQueueDeps } from './deploy/queue.js';
 import type { DeployLogger } from './deploy/logger.js';
 import { runDeploy, type PipelineDeps } from './deploy/pipeline.js';
 import { makeRunShell } from './deploy/runshell.js';
+import { activeUser } from './lib/authz.js';
 import { canAccessProject } from './lib/projectaccess.js';
 import { authenticateApiToken, bearerCredential, currentUserId, tokenRefusal } from './lib/apitokens.js';
 import { SecretBox } from './lib/secretbox.js';
@@ -485,6 +486,9 @@ export async function buildApp(
   // before the upgrade completes, so an unauthenticated client gets a 401 HTTP response — and the
   // connection is actually closed afterward — instead of a successful upgrade.
   //
+  // A cookie only says who it was given to, so the person is looked up on every request: someone who
+  // was removed from the team is signed out at once.
+  //
   // A request with `Authorization: Bearer` is judged by that token alone, never by a cookie sent
   // along with it, and the token is never turned into a session. See `lib/apitokens.ts`.
   app.decorateRequest('apiToken', null);
@@ -511,7 +515,7 @@ export async function buildApp(
       return;
     }
 
-    if (request.session.get('userId') === undefined) {
+    if (!activeUser(app.db, request.session.get('userId'))) {
       reply.code(401).send({ error: 'unauthorized' });
     }
   });
