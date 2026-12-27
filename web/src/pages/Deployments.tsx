@@ -243,7 +243,7 @@ export default function DeploymentsPage() {
                       setView({ q: '' });
                     }
                   }}
-                  className="pl-10"
+                  className="bg-surface! pl-10"
                 />
               </span>
             </>

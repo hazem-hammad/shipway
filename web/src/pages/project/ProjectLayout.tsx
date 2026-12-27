@@ -196,7 +196,7 @@ function Navigation({ sections, current }: { sections: ProjectSection[]; current
                 key={section.path}
                 href={section.path}
                 aria-current={active ? 'page' : undefined}
-                className={`inline-flex h-8 items-center rounded-lg px-2.5 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                className={`inline-flex h-8 items-center rounded-full px-3.5 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                   active ? 'bg-accent-soft text-accent-text' : 'text-soft hover:bg-surface-3 hover:text-ink'
                 }`}
               >

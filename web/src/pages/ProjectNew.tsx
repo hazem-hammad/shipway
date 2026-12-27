@@ -1545,7 +1545,7 @@ function DeployConfigDetails({
   onPublicDir: (v: string) => void;
 }) {
   return (
-    <details open className="group rounded-2xl border border-line bg-surface">
+    <details open className="group rounded-2xl bg-surface shadow-card">
       <summary className="flex cursor-pointer list-none items-center gap-3.5 p-6 [&::-webkit-details-marker]:hidden">
         <IconChip>
           <Terminal size={20} strokeWidth={ICON_STROKE} />
@@ -1695,7 +1695,7 @@ function DeployScriptsCard({
   const isPhp = type === 'php';
 
   return (
-    <details className="group rounded-2xl border border-line bg-surface">
+    <details className="group rounded-2xl bg-surface shadow-card">
       <summary className="flex cursor-pointer list-none items-center gap-3.5 p-6 [&::-webkit-details-marker]:hidden">
         <IconChip>
           <PlayCircle size={20} strokeWidth={ICON_STROKE} />

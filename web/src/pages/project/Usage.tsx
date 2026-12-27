@@ -31,7 +31,7 @@ export default function UsagePanel({ project }: { project: Project }) {
               type="button"
               aria-pressed={hours === range.hours}
               onClick={() => setHours(range.hours)}
-              className={`h-8 rounded-lg px-2.5 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+              className={`h-8 rounded-full px-3 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                 hours === range.hours ? 'bg-accent-soft text-accent-text' : 'text-soft hover:bg-surface-2 hover:text-ink'
               }`}
             >

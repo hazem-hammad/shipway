@@ -67,25 +67,27 @@ export function StatusDot({ status, pulse, label, decorative = false, className 
 // Button
 // ---------------------------------------------------------------------------
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger';
+export type ButtonVariant = 'primary' | 'dark' | 'secondary' | 'outline' | 'danger';
 export type ButtonSize = 'md' | 'sm';
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary: 'bg-primary text-primary-fg hover:bg-primary-hover active:bg-primary-hover',
-  secondary: 'bg-surface-3 text-ink hover:bg-line active:bg-line',
+  // The one button of a page of its own (signing in).
+  dark: 'bg-ink text-page hover:opacity-85',
+  secondary: 'bg-surface-3 text-ink hover:bg-line-strong/60',
   outline: 'border border-line-strong bg-surface text-ink hover:bg-surface-2 active:bg-surface-3',
   // Destructive: a danger label on a plain bordered button, never a red block.
   danger: 'border border-line-strong bg-surface text-danger hover:border-danger hover:bg-danger-tint',
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-  md: 'h-9 px-3.5 text-base',
-  sm: 'h-8 px-2.5 text-sm',
+  md: 'h-10 px-4.5 text-base',
+  sm: 'h-8 px-3.5 text-sm',
 };
 
 /** One class string for anything that must look like a button (links included). */
 export function buttonClasses(variant: ButtonVariant = 'primary', size: ButtonSize = 'md', className = ''): string {
-  return `inline-flex items-center justify-center gap-1.5 rounded-xl font-semibold whitespace-nowrap transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-45 ${BUTTON_SIZES[size]} ${BUTTON_VARIANTS[variant]} ${className}`;
+  return `inline-flex items-center justify-center gap-1.5 rounded-full font-medium whitespace-nowrap transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-45 ${BUTTON_SIZES[size]} ${BUTTON_VARIANTS[variant]} ${className}`;
 }
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -131,11 +133,11 @@ export function ButtonLink({
 }
 
 // ---------------------------------------------------------------------------
-// Form controls — 36px, 6px corners, focus ring (DESIGN.md Forms).
+// Form controls — 40px, 14px corners, focus ring (DESIGN.md Forms).
 // ---------------------------------------------------------------------------
 
 const FIELD_CLASSES =
-  'h-9 w-full rounded-xl border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-faint transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-soft';
+  'h-10 w-full rounded-xl border border-line-strong bg-surface-2 px-3.5 text-base text-ink placeholder:text-faint transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-soft';
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   /** Machine-ish values (domains, IPs, tokens, slugs) render in IBM Plex Mono per DESIGN.md. */
@@ -553,7 +555,7 @@ const BADGE_TONES: Record<BadgeTone, string> = {
 
 export function Badge({ tone = 'neutral', className = '', children }: { tone?: BadgeTone; className?: string; children: ReactNode }) {
   return (
-    <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap ${BADGE_TONES[tone]} ${className}`}>
+    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap ${BADGE_TONES[tone]} ${className}`}>
       {children}
     </span>
   );
@@ -598,12 +600,12 @@ export function IconChip({
 // ---------------------------------------------------------------------------
 
 export function Card({ className = '', children }: { className?: string; children: ReactNode }) {
-  return <div className={`rounded-2xl border border-line bg-surface p-4 sm:p-5 ${className}`}>{children}</div>;
+  return <div className={`rounded-2xl bg-surface p-5 shadow-card sm:p-6 ${className}`}>{children}</div>;
 }
 
 /** A card that holds a table or a list of rows, whose hairlines reach its edges. */
 export function TableCard({ className = '', children }: { className?: string; children: ReactNode }) {
-  return <div className={`relative overflow-x-auto rounded-2xl border border-line bg-surface ${className}`}>{children}</div>;
+  return <div className={`relative overflow-x-auto rounded-2xl bg-surface shadow-card ${className}`}>{children}</div>;
 }
 
 export interface CardHeaderProps {
@@ -660,13 +662,13 @@ export interface PageHeaderProps {
   actions?: ReactNode;
 }
 
-/** Title 26px/600 + subtitle line under it (DESIGN.md Page header). */
+/** Title 32px/600 + subtitle line under it (DESIGN.md Page header). */
 export function PageHeader({ title, subtitle, actions }: PageHeaderProps) {
   return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+    <div className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <div className="min-w-0">
         <h1 className="text-3xl font-semibold text-ink">{title}</h1>
-        {subtitle && <p className="mt-0.5 text-lg text-soft">{subtitle}</p>}
+        {subtitle && <p className="mt-1 text-lg text-soft">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -684,7 +686,7 @@ export function SectionLabel({ className = '', children }: { className?: string;
  */
 export function PageWithRail({ children, rail, className = '' }: { children: ReactNode; rail: ReactNode; className?: string }) {
   return (
-    <div className={`grid grid-cols-1 items-start gap-4 min-[1200px]:grid-cols-[minmax(0,1fr)_340px] ${className}`}>
+    <div className={`grid grid-cols-1 items-start gap-4.5 min-[1200px]:grid-cols-[minmax(0,1fr)_340px] ${className}`}>
       <div className="flex min-w-0 flex-col gap-4">{children}</div>
       <div className="flex min-w-0 flex-col gap-4">{rail}</div>
     </div>
@@ -692,7 +694,7 @@ export function PageWithRail({ children, rail, className = '' }: { children: Rea
 }
 
 // ---------------------------------------------------------------------------
-// Tabs — underlined, with optional counts. The strip scrolls sideways on a phone.
+// Tabs — pills on a white strip, with optional counts. The strip scrolls sideways on a phone.
 // ---------------------------------------------------------------------------
 
 export interface TabItem {
@@ -711,11 +713,11 @@ export interface TabsProps {
 }
 
 /** Shared by `Tabs` and the project page's link tabs. */
-export const TAB_STRIP = 'flex items-stretch gap-1 overflow-x-auto border-b border-line [scrollbar-width:none]';
+export const TAB_STRIP = 'flex w-fit max-w-full items-stretch gap-1 overflow-x-auto rounded-full bg-surface p-1 shadow-card [scrollbar-width:none]';
 
 export function tabClasses(active: boolean): string {
-  return `inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-base font-medium whitespace-nowrap transition-colors duration-150 ease-out focus-visible:rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus ${
-    active ? 'border-primary font-semibold text-ink' : 'border-transparent text-soft hover:border-line-strong hover:text-ink'
+  return `inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-base font-medium whitespace-nowrap transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus ${
+    active ? 'bg-ink text-page' : 'text-soft hover:bg-surface-2 hover:text-ink'
   }`;
 }
 
@@ -736,8 +738,8 @@ export function Tabs({ tabs, value, onChange, label, className = '' }: TabsProps
             {tab.label}
             {tab.count !== undefined && (
               <span
-                className={`inline-flex min-w-5 items-center justify-center rounded-md px-1 text-xs font-medium tabular-nums ${
-                  active ? 'bg-accent-soft text-accent-text' : 'bg-surface-3 text-soft'
+                className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-medium tabular-nums ${
+                  active ? 'bg-page/20 text-page' : 'bg-surface-3 text-soft'
                 }`}
               >
                 {tab.count}
@@ -763,9 +765,9 @@ export function Skeleton({ className = '' }: { className?: string }) {
 export function ShellSkeleton() {
   return (
     <div className="min-h-screen bg-page min-[900px]:flex" aria-busy="true">
-      <div className="h-12 min-[900px]:h-screen min-[900px]:w-[228px] min-[900px]:shrink-0" />
-      <div className="min-h-[calc(100vh-3rem)] flex-1 border-line bg-surface px-4 py-5 sm:px-6 min-[900px]:my-2 min-[900px]:mr-2 min-[900px]:min-h-0 min-[900px]:rounded-2xl min-[900px]:border min-[900px]:px-8">
-        <Skeleton className="mb-5 h-7 w-48" />
+      <div className="h-14 min-[900px]:my-3.5 min-[900px]:ml-3.5 min-[900px]:h-[calc(100vh-1.75rem)] min-[900px]:w-[248px] min-[900px]:shrink-0 min-[900px]:rounded-[24px] min-[900px]:bg-surface min-[900px]:shadow-card" />
+      <div className="flex-1 px-4 pt-3 sm:px-6 min-[900px]:px-7 min-[900px]:pt-8">
+        <Skeleton className="mb-6 h-9 w-56" />
         <Skeleton className="h-24 w-full rounded-2xl" />
         <Skeleton className="mt-4 h-72 w-full rounded-2xl" />
       </div>
@@ -780,7 +782,7 @@ export interface EmptyStateAction {
 }
 
 export interface EmptyStateProps {
-  /** Headline, 18px/600. Optional for old call sites that only pass `message`. */
+  /** Headline, 20px/600. Optional for old call sites that only pass `message`. */
   title?: string;
   /** The one/two-line explainer under the headline. */
   message: string;
@@ -808,7 +810,7 @@ function EmptyStateButton({ action, variant }: { action: EmptyStateAction; varia
 /** Centered headline + explainer + CTA pair (DESIGN.md Empty states). */
 export function EmptyState({ title, message, action, secondaryAction, icon, className = '' }: EmptyStateProps) {
   return (
-    <div className={`flex flex-col items-center gap-2 rounded-2xl border border-line bg-surface px-6 py-10 text-center ${className}`}>
+    <div className={`flex flex-col items-center gap-2 rounded-2xl bg-surface px-6 py-14 shadow-card text-center ${className}`}>
       {icon && <div className="mb-3 text-icon">{icon}</div>}
       {title && <h2 className="text-2xl font-semibold text-ink">{title}</h2>}
       <p className="max-w-md text-lg text-soft">{message}</p>

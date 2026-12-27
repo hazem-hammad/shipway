@@ -7,9 +7,9 @@
  * A deployment that succeeded says nothing about the app being up, so no deployment is ever called
  * "live" or "running", and a project with no known runtime shows nothing for it.
  */
-import type { DeploymentStatus, ProjectRuntime, RuntimeState } from '../api';
+import { isPendingDeploymentStatus, type DeploymentStatus, type ProjectListItem, type ProjectRuntime, type RuntimeState } from '../api';
 import { formatSince, formatTimestamp } from '../lib/format';
-import { StatusDot, type StatusDotStatus } from './ui';
+import { Badge, type BadgeTone, StatusDot, type StatusDotStatus } from './ui';
 
 export const DEPLOY_STATUS: Record<DeploymentStatus, { label: string; dot: StatusDotStatus; text: string }> = {
   queued: { label: 'Queued', dot: 'busy', text: 'text-accent-text' },
@@ -63,6 +63,20 @@ export function RuntimeStatus({ runtime, since = false, small = false }: { runti
           since {formatSince(at)}
         </span>
       )}
+    </span>
+  );
+}
+
+const PILL: Record<RuntimeState, BadgeTone> = { running: 'ok', stopped: 'warn', crashed: 'danger', not_here: 'neutral', static: 'neutral' };
+
+/** On a card: what is happening to a project now, a deployment under way before anything else. */
+export function StatePill({ project }: { project: ProjectListItem }) {
+  if (isPendingDeploymentStatus(project.lastDeployment?.status)) return <Badge tone="accent">{DEPLOY_STATUS[project.lastDeployment!.status].label}</Badge>;
+  if (!project.runtime) return null;
+  const { label, title } = RUNTIME[project.runtime.state];
+  return (
+    <span title={title}>
+      <Badge tone={PILL[project.runtime.state]}>{label}</Badge>
     </span>
   );
 }

@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, ChevronRight, ExternalLink, Folder as FolderIcon, FolderInput, FolderPlus, Plus, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, ExternalLink, Folder as FolderIcon, FolderInput, FolderPlus, LayoutGrid, Plus, Rows3, Search } from 'lucide-react';
 import {
   ApiError,
   createFolder,
@@ -20,12 +20,14 @@ import {
   deployProject,
   patchProject,
   renameFolder,
+  type DeploymentHistoryItem,
   type Folder,
   type LastDeployment,
   type ProjectListItem,
   type ProjectType,
 } from '../api';
-import { useFolders, useIsAdmin, useProjects } from '../hooks';
+import { useDeploymentHistory, useFolders, useIsAdmin, useProjects } from '../hooks';
+import { CARD_GRID, CardsSkeleton, FolderCard, ProjectCard } from '../components/ProjectCard';
 import { DeployStatus, isDown, RuntimeStatus } from '../components/status';
 import { formatRelativeTime } from '../lib/format';
 import {
@@ -314,6 +316,8 @@ export default function ProjectsPage() {
   /** The folder that was just made: it opens with the list to fill it from. */
   const justCreated = useRef<string | null>(null);
   const [closedFolders, setClosedFolders] = useState(readClosedFolders);
+  const [layout, setLayout] = useState(readLayout);
+  const history = useDeploymentHistory().data;
 
   const deletedSlug = new URLSearchParams(search).get('deleted');
   const view = parseView(search);
@@ -634,11 +638,15 @@ export default function ProjectsPage() {
       )}
 
       {projectsQuery.isPending ? (
-        <ProjectsTableShell>
-          <tbody>
-            <ProjectsSkeletonRows />
-          </tbody>
-        </ProjectsTableShell>
+        layout === 'cards' ? (
+          <CardsSkeleton />
+        ) : (
+          <ProjectsTableShell>
+            <tbody>
+              <ProjectsSkeletonRows />
+            </tbody>
+          </ProjectsTableShell>
+        )
       ) : projectsQuery.isError ? (
         <p role="alert" className="text-sm text-danger">
           Could not load your projects. Reload the page to try again.
@@ -695,7 +703,7 @@ export default function ProjectsPage() {
                     size={16}
                     strokeWidth={ICON_STROKE}
                     aria-hidden
-                    className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-icon"
+                    className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-icon"
                   />
                   <Input
                     ref={searchRef}
@@ -713,13 +721,14 @@ export default function ProjectsPage() {
                         setView({ q: '' });
                       }
                     }}
-                    className="pl-9"
+                    className="bg-surface! pl-10"
                   />
                 </span>
 
                 {showState && (
-                  <div className="w-36 min-w-0 flex-1 sm:flex-none">
+                  <div className="w-36 min-w-0 grow basis-[40%] sm:flex-none sm:basis-auto">
                     <Select
+                      className="bg-surface!"
                       aria-label="Filter by state"
                       value={view.runtime}
                       onChange={(event) => {
@@ -734,8 +743,9 @@ export default function ProjectsPage() {
                     </Select>
                   </div>
                 )}
-                <div className="w-36 min-w-0 flex-1 sm:flex-none">
+                <div className="w-36 min-w-0 grow basis-[40%] sm:flex-none sm:basis-auto">
                   <Select
+                    className="bg-surface!"
                     aria-label="Filter by the last deployment"
                     value={view.status}
                     onChange={(event) => {
@@ -749,8 +759,9 @@ export default function ProjectsPage() {
                     ))}
                   </Select>
                 </div>
-                <div className="w-32 min-w-0 flex-1 sm:flex-none">
+                <div className="w-32 min-w-0 grow basis-[40%] sm:flex-none sm:basis-auto">
                   <Select
+                    className="bg-surface!"
                     aria-label="Filter by type"
                     value={view.type}
                     onChange={(event) => {
@@ -776,6 +787,17 @@ export default function ProjectsPage() {
                     </button>
                   </p>
                 )}
+                <LayoutSwitch
+                  value={layout}
+                  onChange={(next) => {
+                    setLayout(next);
+                    try {
+                      localStorage.setItem(LAYOUT_KEY, next);
+                    } catch {
+                      // Storage unavailable: the choice still holds for this page load.
+                    }
+                  }}
+                />
               </div>
           )}
 
@@ -810,6 +832,15 @@ export default function ProjectsPage() {
               />
             )
           ) : (
+            layout === 'cards' ? (
+              <ProjectCards
+                folders={groups === null || viewNarrows(view) ? [] : folders.map((folder) => ({ folder, projects: projects.filter((project) => project.folderId === folder.id) }))}
+                projects={groups === null || viewNarrows(view) ? visible : visible.filter((project) => project.folderId === null)}
+                folderHref={folderHref}
+                history={history}
+                actions={(project) => <RowActions project={project} folders={folders} folderBusy={folderBusy} deploying={deployingId === project.id} onDeploy={() => void handleDeploy(project)} onMove={(folderId) => void handleMoveProject(project, folderId)} />}
+              />
+            ) : (
             <ProjectsTableShell showState={showState} sort={view.sort} dir={view.dir} onSort={toggleSort}>
               {groups === null ? (
                 <tbody>{visible.map(row)}</tbody>
@@ -826,6 +857,7 @@ export default function ProjectsPage() {
                 })
               )}
             </ProjectsTableShell>
+            )
           )}
         </div>
       )}
@@ -972,36 +1004,121 @@ function ProjectRow({
 
       <td>
         <div className="flex items-center justify-end gap-1.5">
-          {folders.length > 0 && (
-            // The list itself is the browser's; only the icon that opens it is ours.
-            <span className="relative hidden h-8 w-8 place-items-center rounded-lg text-icon hover:bg-surface-3 hover:text-ink has-focus-visible:ring-2 has-focus-visible:ring-focus sm:grid">
-              <FolderInput size={16} strokeWidth={ICON_STROKE} aria-hidden />
-              <select
-                aria-label={`Folder for ${project.name}`}
-                title="Move to a folder"
-                value={project.folderId === null ? '' : String(project.folderId)}
-                disabled={folderBusy}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  onMove(next === '' ? null : Number(next));
-                }}
-                className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
-              >
-                <option value="">No folder</option>
-                {folders.map((folder) => (
-                  <option key={folder.id} value={String(folder.id)}>
-                    {folder.name}
-                  </option>
-                ))}
-              </select>
-            </span>
-          )}
-          <Button variant="outline" size="sm" loading={deploying} aria-label={`Deploy ${project.name}`} onClick={() => onDeploy()}>
-            Deploy
-          </Button>
+          <RowActions project={project} folders={folders} folderBusy={folderBusy} deploying={deploying} onDeploy={onDeploy} onMove={onMove} />
         </div>
       </td>
     </tr>
+  );
+}
+
+/** What can be done with a project from a list: file it in a folder, and deploy it. */
+function RowActions({ project, folders, folderBusy, deploying, onDeploy, onMove }: { project: ProjectListItem; folders: Folder[]; folderBusy: boolean; deploying: boolean; onDeploy: () => void; onMove: (folderId: number | null) => void }) {
+  return (
+    <>
+      {folders.length > 0 && (
+        // The list itself is the browser's; only the icon that opens it is ours.
+        <span className="relative hidden h-8 w-8 place-items-center rounded-lg text-icon hover:bg-surface-3 hover:text-ink has-focus-visible:ring-2 has-focus-visible:ring-focus sm:grid">
+          <FolderInput size={16} strokeWidth={ICON_STROKE} aria-hidden />
+          <select
+            aria-label={`Folder for ${project.name}`}
+            title="Move to a folder"
+            value={project.folderId === null ? '' : String(project.folderId)}
+            disabled={folderBusy}
+            onChange={(event) => {
+              const next = event.target.value;
+              onMove(next === '' ? null : Number(next));
+            }}
+            className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+          >
+            <option value="">No folder</option>
+            {folders.map((folder) => (
+              <option key={folder.id} value={String(folder.id)}>
+                {folder.name}
+              </option>
+            ))}
+          </select>
+        </span>
+      )}
+      <Button variant="outline" size="sm" loading={deploying} aria-label={`Deploy ${project.name}`} onClick={() => onDeploy()}>
+        Deploy
+      </Button>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Cards, the way this page opens; the table is for comparing many at once.
+// ---------------------------------------------------------------------------
+
+type Layout = 'cards' | 'list';
+const LAYOUT_KEY = 'shipway.projects.layout';
+
+function readLayout(): Layout {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === 'list' ? 'list' : 'cards';
+  } catch {
+    return 'cards';
+  }
+}
+
+function LayoutSwitch({ value, onChange }: { value: Layout; onChange: (layout: Layout) => void }) {
+  return (
+    <div role="group" aria-label="Show as" className="ml-auto flex rounded-full bg-surface p-1 shadow-card">
+      {(
+        [
+          { id: 'cards', label: 'Cards', Icon: LayoutGrid },
+          { id: 'list', label: 'List', Icon: Rows3 },
+        ] as const
+      ).map(({ id, label, Icon }) => (
+        <button
+          key={id}
+          type="button"
+          aria-label={label}
+          title={label}
+          aria-pressed={value === id}
+          onClick={() => onChange(id)}
+          className={`grid h-8 w-10 place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${value === id ? 'bg-ink text-page' : 'text-icon hover:text-ink'}`}
+        >
+          <Icon size={16} strokeWidth={ICON_STROKE} aria-hidden />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ProjectCards({
+  folders,
+  projects,
+  folderHref,
+  history,
+  actions,
+}: {
+  folders: { folder: Folder; projects: ProjectListItem[] }[];
+  projects: ProjectListItem[];
+  folderHref: (folder: string) => string;
+  history: DeploymentHistoryItem[] | undefined;
+  actions: (project: ProjectListItem) => ReactNode;
+}) {
+  return (
+    <>
+      {folders.length > 0 && (
+        <div className={`mt-1.5 ${CARD_GRID}`}>
+          {folders.map(({ folder, projects: inside }) => (
+            <FolderCard key={folder.id} name={folder.name} href={folderHref(folder.slug)} projects={inside} />
+          ))}
+        </div>
+      )}
+      {projects.length > 0 && (
+        <section className={folders.length > 0 ? 'mt-5' : 'mt-1.5'}>
+          {folders.length > 0 && <h2 className="mb-3 text-xl font-semibold text-ink">In no folder</h2>}
+          <div className={CARD_GRID}>
+            {projects.map((project) => (
+              <ProjectCard key={project.id} project={project} history={history} actions={actions(project)} />
+            ))}
+          </div>
+        </section>
+      )}
+    </>
   );
 }
 
@@ -1106,7 +1223,7 @@ function AddProjects({
       onKeyDown={(event) => {
         if (event.key === 'Escape') onCancel();
       }}
-      className="overflow-hidden rounded-2xl border border-line bg-surface-2"
+      className="overflow-hidden rounded-2xl bg-surface-2 shadow-card"
     >
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
         <h2 className="mr-auto text-xl font-semibold text-ink">Add projects to {folder.name}</h2>
@@ -1115,7 +1232,7 @@ function AddProjects({
       {rows.length === 0 ? (
         <p className="border-t border-line bg-surface px-4 py-6 text-sm text-soft">{projects.length === 0 ? 'Every project is already in this folder.' : 'No project matches that.'}</p>
       ) : (
-        <ul className="grid max-h-80 grid-cols-1 gap-x-4 overflow-y-auto border-y border-line bg-surface px-2 py-2 sm:grid-cols-2 min-[1200px]:grid-cols-3">
+        <ul className="grid max-h-80 grid-cols-1 gap-x-4 overflow-y-auto border-y border-line bg-surface px-2 py-2 sm:grid-cols-2 xl:grid-cols-3">
           {rows.map((project) => (
             <li key={project.id} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-2">
               <Checkbox checked={picked.includes(project.id)} onChange={(on) => setPicked(on ? [...picked, project.id] : picked.filter((id) => id !== project.id))} label={project.name} className="min-w-0 flex-1" />
@@ -1156,7 +1273,7 @@ function NewFolderForm({
         event.preventDefault();
         onSubmit();
       }}
-      className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface px-4 py-3"
+      className="flex flex-wrap items-center gap-2 rounded-2xl bg-surface px-5 py-4 shadow-card"
     >
       <label className="text-sm font-medium text-ink" htmlFor="new-folder-name">
         New folder
@@ -1285,7 +1402,7 @@ function FolderHeader({
         }
       />
       {confirmingDelete && (
-        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-3">
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl bg-surface px-5 py-4 shadow-card">
           <p role="status" className="mr-auto text-sm text-ink">
             Delete {folder.name}? {projectCount === 0 ? 'It is empty.' : `Its ${projectCount === 1 ? 'project stays' : `${String(projectCount)} projects stay`}, in no folder.`}
           </p>

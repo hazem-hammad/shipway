@@ -646,3 +646,32 @@ describe('GET /api/deployments (global list, Task 5)', () => {
     await app.close();
   });
 });
+
+describe('GET /api/deployments/history', () => {
+  it('returns the last 30 days, and the last 20 of each project however old, newest first', async () => {
+    const { app, cookie } = await buildDeploymentsTestApp();
+    const quiet = await createProject(app, cookie, 'quiet');
+    const busy = await createProject(app, cookie, 'busy');
+    const day = 86_400_000;
+    const add = (projectId: number, startedAt: number) =>
+      app.db.insert(deployments).values({ projectId, status: 'success', trigger: 'manual', commitMessage: 'secret', startedAt, finishedAt: startedAt + 1000 }).run();
+    for (let i = 0; i < 25; i += 1) add(quiet, Date.now() - 90 * day);
+    for (let i = 0; i < 25; i += 1) add(busy, Date.now() - 2 * day);
+
+    const res = await app.inject({ method: 'GET', url: '/api/deployments/history', headers: { cookie } });
+    expect(res.statusCode).toBe(200);
+    const rows = res.json() as { id: number; projectId: number }[];
+    expect(rows.filter((row) => row.projectId === quiet)).toHaveLength(20);
+    expect(rows.filter((row) => row.projectId === busy)).toHaveLength(25);
+    expect(rows.map((row) => row.id)).toEqual(rows.map((row) => row.id).sort((a, b) => b - a));
+    expect(Object.keys(rows[0]!).sort()).toEqual(['finishedAt', 'id', 'projectId', 'startedAt', 'status']);
+
+    await app.close();
+  });
+
+  it('unauthenticated requests are 401', async () => {
+    const { app } = await buildDeploymentsTestApp();
+    expect((await app.inject({ method: 'GET', url: '/api/deployments/history' })).statusCode).toBe(401);
+    await app.close();
+  });
+});

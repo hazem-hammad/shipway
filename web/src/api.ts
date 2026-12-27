@@ -720,6 +720,13 @@ export function fetchGlobalDeployments(limit?: number): Promise<GlobalDeployment
   return apiFetch<GlobalDeployment[]>(`/api/deployments${query}`);
 }
 
+export type DeploymentHistoryItem = Pick<GlobalDeployment, 'id' | 'projectId' | 'status' | 'startedAt' | 'finishedAt'>;
+
+/** `GET /api/deployments/history`: the last 30 days, and each project's last 20 however old, newest first. */
+export function fetchDeploymentHistory(): Promise<DeploymentHistoryItem[]> {
+  return apiFetch<DeploymentHistoryItem[]>('/api/deployments/history');
+}
+
 // ---- Overview (Home dashboard) ----
 
 export interface OverviewRecentProject {

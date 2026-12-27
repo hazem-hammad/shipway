@@ -492,7 +492,7 @@ export default function AuditLogPage() {
                   setFilters({ q: '' });
                 }
               }}
-              className="pl-10"
+              className="bg-surface! pl-10"
             />
           </span>
           <div className="w-40 shrink-0">
@@ -505,6 +505,7 @@ export default function AuditLogPage() {
           </div>
           <div className="w-40 shrink-0">
             <Select
+              className="bg-surface!"
               aria-label="Time range"
               value={filters.preset}
               onChange={(event) => {
@@ -579,7 +580,7 @@ export default function AuditLogPage() {
 function ActorSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const usersQuery = useUsers();
   return (
-    <Select aria-label="Actor" value={value} onChange={(event) => onChange(event.target.value)}>
+    <Select className="bg-surface!" aria-label="Actor" value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">Anyone</option>
       {(usersQuery.data ?? []).map((user) => (
         <option key={user.id} value={user.id}>

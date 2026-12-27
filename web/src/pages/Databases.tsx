@@ -280,13 +280,14 @@ function DatabasesTab({
                       setQuery('');
                     }
                   }}
-                  className="pl-10"
+                  className="bg-surface! pl-10"
                 />
               </span>
 
               {connections.length > 1 && (
                 <div className="w-48 shrink-0">
                   <Select
+                    className="bg-surface!"
                     aria-label="Filter by connection"
                     value={connectionKey}
                     onChange={(event) => {

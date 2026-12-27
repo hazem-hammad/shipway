@@ -19,6 +19,7 @@ import {
   fetchApiTokens,
   fetchGithubRepos,
   fetchGithubStatus,
+  fetchDeploymentHistory,
   fetchGlobalDeployments,
   fetchInvite,
   fetchMailConfig,
@@ -54,6 +55,7 @@ import {
   type GitRemoteBranches,
   type GithubRepo,
   type GithubStatus,
+  type DeploymentHistoryItem,
   type GlobalDeployment,
   type InvitePreview,
   type MailConfig,
@@ -177,6 +179,11 @@ export function useGlobalDeployments(): UseQueryResult<GlobalDeployment[]> {
     refetchInterval: (query) => (query.state.data?.some((d) => isPendingDeploymentStatus(d.status)) ? 2_000 : 30_000),
     refetchOnWindowFocus: true,
   });
+}
+
+/** What the bars of Home and of the project cards are drawn from. */
+export function useDeploymentHistory(): UseQueryResult<DeploymentHistoryItem[]> {
+  return useQuery({ queryKey: ['deployments-history'], queryFn: fetchDeploymentHistory, refetchInterval: 30_000 });
 }
 
 export function useGithubStatus(): UseQueryResult<GithubStatus> {

@@ -1,14 +1,16 @@
-# Shipway design system v4
+# Shipway design system v5
 
-Register: **product**. A tool people keep open all day to see whether their projects are up and to deploy them. It is calm and exact, and it has a look of its own: it does not share the Ops board's colours, type or menu.
+Register: **product**. A tool people keep open all day to see whether their projects are up and to deploy them. It is soft and airy: white rounded cards float on a light grey page, with room around everything. It has a look of its own and does not share the Ops board's colours, type or menu.
 
-The look comes from the logo: a dot, a dash and an arrow, a release on its way. That motif appears in three places, each of which says something, and nowhere else:
+Three things carry the look:
 
-- **the sign-in panel**, the mark at full size, whose lanes move while the form is being sent;
-- **`Lane`** (`components/Releases.tsx`), a line of dashes that moves while something deploys;
-- **`ReleaseTrack`**, a project's last 30 deployments as bars: colour is the result, height is the time it took.
+- **black marks where you are**: the open page in the menu and the open tab are black pills (white in dark);
+- **blue is for what is going out**: the main button, what is deploying, and the one solid blue card on Home;
+- **bars tell the history**: a project's last deployments, a day's deployments. Grey or light blue went well, red failed, a taller bar took longer (or was a busier day).
 
-The tokens live in `web/src/index.css` and the shared parts in `web/src/components/ui.tsx` and `status.tsx`. Use those; do not write a colour, a font size or a radius of your own.
+`Lane` (`components/Releases.tsx`), a line of dashes ending in the logo's arrow, moves while something deploys and never otherwise.
+
+The tokens live in `web/src/index.css` and the shared parts in `web/src/components/ui.tsx`, `status.tsx` and `ProjectCard.tsx`. Use those; do not write a colour, a font size or a radius of your own.
 
 ## The rule about status
 
@@ -23,44 +25,45 @@ The tokens live in `web/src/index.css` and the shared parts in `web/src/componen
 
 | Use | Utility | Light | Dark |
 |---|---|---|---|
-| Page, under the menu | `bg-page` | `#f1f2f8` | `#0e0f17` |
-| The sheet, cards, tables | `bg-surface` | `#ffffff` | `#15161f` |
-| Table header, folder rows, wells, hover | `bg-surface-2` | `#f6f6fb` | `#1c1d29` |
-| Pressed, tracks | `bg-surface-3` | `#eaebf4` | `#272937` |
-| Hairlines | `border-line` | `#e3e4ee` | `#292b3a` |
-| Control borders | `border-line-strong` | `#c8cad9` | `#444760` |
-| Text | `text-ink` | `#191a2c` | `#ebebf4` |
-| Secondary text | `text-soft` | `#52556b` | `#b3b5c8` |
-| Labels, placeholders | `text-faint` | `#666980` | `#9a9db3` |
-| Solid buttons | `bg-primary` | `#3d3bf3` | `#8b89ff` |
-| Selected, deploying | `bg-accent-soft text-accent-text` | `#ecebff` / `#322fd6` | `#26254f` / `#b5b4ff` |
-| Links | `text-link` | `#322fd6` | `#a9a7ff` |
-| The sign-in panel | `bg-brand`, `text-brand-tint` | `#3d3bf3` | `#3230cf` |
+| Page | `bg-page` | `#f3f4f7` | `#0d0f13` |
+| Cards, tables, the menu | `bg-surface shadow-card` | `#ffffff` | `#171a20` |
+| Fields, wells, hover | `bg-surface-2` | `#f5f6f9` | `#1e222a` |
+| Pressed, tracks, letter squares | `bg-surface-3` | `#ebeef3` | `#2a2f39` |
+| Hairlines | `border-line` | `#e8ebf0` | `#282d37` |
+| Control borders | `border-line-strong` | `#d3d8e1` | `#414856` |
+| Text, and where you are (`bg-ink text-page`) | `text-ink` | `#15171c` | `#f0f2f6` |
+| Secondary text | `text-soft` | `#5d6370` | `#b0b6c3` |
+| Labels, placeholders | `text-faint` | `#6b717e` | `#979eac` |
+| Main buttons | `bg-primary` | `#1b62f5` | `#2f6ff5` |
+| Selected, deploying | `bg-accent-soft text-accent-text` | `#e4edff` / `#1552cf` | `#1b2c52` / `#9dbfff` |
+| Links | `text-link` | `#1552cf` | `#8fb5ff` |
+| The blue card | `bg-brand text-white`, `text-brand-tint` | `#1b62f5` | `#1f5fe6` |
+| Bars | `bg-bar`, `bg-bar-bad`, `bg-bar-day` | | |
 | Good, warning, bad | `text-ok`, `text-warn`, `text-danger`, each with a `-tint` background | | |
-| Side menu | `text-side-ink(-2/-3)`, `border-side-line`, `bg-side-hover`, `bg-side-on` | | |
 
-Indigo means "you can press this", "this is selected" or "this is deploying now". Green, amber and red mean a state, and always come with a word. Nothing is coloured for decoration. The terminal keeps its own dark colours in both themes.
+Green, amber and red mean a state, and always come with a word. A field that stands on the page and not in a card is white (`bg-surface!`). The terminal keeps its own dark colours in both themes.
 
 Dark mode is the `dark` class on `<html>`, kept in `localStorage['shipway.theme']`, and follows the system until the person chooses.
 
 ## Type
 
-**Instrument Sans** for the interface, **IBM Plex Mono** for hosts to copy, commits, commands and logs.
+**Outfit** for the interface, **IBM Plex Mono** for hosts to copy, branches, commits, commands and logs.
 
 | Utility | Size | Use |
 |---|---|---|
-| `text-3xl` | 26 | page title |
-| `text-2xl` | 18 | headline of an empty state |
-| `text-xl` | 15 | card and section title |
-| `text-base` | 14 | body, controls, names in tables |
-| `text-sm` | 13 | table cells, descriptions, field labels |
-| `text-xs` | 12 | table headers, second lines |
+| `text-3xl` | 32 | page title |
+| `text-2xl` | 20 | the blue card, headline of an empty state |
+| `text-xl` | 17 | card and section title |
+| `text-lg` | 16 | the line under a page title |
+| `text-base` | 15 | body, controls, names |
+| `text-sm` | 13.5 | table cells, descriptions, field labels |
+| `text-xs` | 12.5 | table headers, badges |
 
-Titles are semibold. The sentence on Home is 32px and the sign-in title 34px, the only two sizes outside the table. No uppercase labels.
+Titles are semibold, buttons and tabs medium. The sign-in title is 30px, the only size outside the table. No uppercase labels.
 
 ## Shape and space
 
-Corners are 6, 8, 9 and 14px (`rounded-md`, `-lg`, `-xl`, `-2xl`): controls use `-lg`, cards and tables `-2xl`. Only dots, avatars and toggles are round. Cards have a hairline and no shadow; a shadow is for things that float (menus). Gaps between cards are 16px.
+Cards and tables have 22px corners (`rounded-2xl`) and `shadow-card`, no border. Fields and menu rows have 14px (`rounded-xl`), small things 8 to 11px. Buttons, tabs, badges and toggles are full pills. `shadow-lg` is for what floats over the page (menus, the sign-in card). Gaps between cards are 18px.
 
 ## Icons
 
@@ -68,18 +71,19 @@ lucide-react, one line weight (`ICON_STROKE`), 16 to 18px, in the icon colour. A
 
 ## The shell
 
-- **Side menu**, 228px, lying on the page colour: name, theme, fold; New project; Home, Projects, Deployments, Databases; a line; Settings, Audit log; what is deploying now, with its `Lane`; the account at the bottom. The open page is white with indigo text. Folded it is 56px of icons with their names as tooltips, remembered in `localStorage['shipway.sidebar']`.
+- **Side menu**, a white card of 248px that floats 14px from the edges: name, theme, fold; Home, Projects, Deployments, Databases, Settings, Audit log; what is deploying now, with its `Lane` (not on Home, which has a card for it); New project; the account. The open page is a black pill. Folded it is 68px of icons with their names as tooltips, remembered in `localStorage['shipway.sidebar']`.
 - Under 900px it becomes a top bar and a drawer that closes with Escape, makes the page behind it inert and gives focus back.
-- The page itself is one white rounded sheet beside the menu. Content is at most 1360px wide.
+- The page lies on the grey, at most 1400px wide.
 
 ## Shared parts
 
-- **Buttons**: `primary` (one per view), `outline`, `secondary`, `danger`. 36px, or 32px (`sm`) in rows and card headers.
-- **Tabs**: a line under the open one. `Tabs` changes what a page shows, `TAB_STRIP` with `tabClasses` makes the same strip out of links. It scrolls sideways when it does not fit.
-- **Tables**: `TableCard` around `<table className="data-table">`. Header 36px, rows 48px, hairlines, hover. The name is the link. On a phone, columns drop and what they said moves under the name.
+- **Buttons**: `primary` (one per view), `outline`, `secondary`, `danger`, and `dark` for the one button of a page of its own (signing in). 40px, or 32px (`sm`) in rows and card headers.
+- **Tabs**: a white strip, the open one a black pill. `Tabs` changes what a page shows, `TAB_STRIP` with `tabClasses` makes the same strip out of links. It scrolls sideways when it does not fit.
+- **Tables**: `TableCard` around `<table className="data-table">`. Header 46px, rows 58px, hairlines, hover. The name is the link. On a phone, columns drop and what they said moves under the name.
 - **Cards**: `Card` with `CardHeader` for forms and facts. Never a card inside a card; use a `bg-surface-2` well.
-- **Badges**: small rectangles; `neutral`, `ok`, `warn`, `danger`, `accent`.
-- **Fields**: label above, hint below, 36px, at most 560px wide.
+- **Project card** (`ProjectCard`): first letter, name, address, state pill, its last 20 deployments as bars, branch, when the last one was. All of it opens the project. **Folder card** (`FolderCard`): the folder and up to five of its projects, those that need someone first. Both are laid out with `CARD_GRID`.
+- **Badges**: small pills; `neutral`, `ok`, `warn`, `danger`, `accent`.
+- **Fields**: label above, hint below, 40px, at most 560px wide.
 
 **Combobox** (searchable dropdown, `Combobox` in `ui.tsx`): used in place of a native `<select>` wherever the list can run long — the New Project branch pickers, above all. Trigger looks exactly like an input (36px, `rounded-lg`, optional leading icon, chevron that flips when open); the panel is our own popover — `rounded-xl`, `--surface`, `--border`, `shadow-lg`, offset 6px — with a `Search` field on top, rows of 36px `rounded-lg` (hover/keyboard-active `--surface-2`, selected in 500 with a `Check` at the right), a scrolling list capped at 256px, and a hairline footer counting matches ("12 of 340 branches"). Filtering ranks prefix matches first; Arrow/Home/End/Enter/Escape all work, and the list closes on an outside click. With `allowCustom`, text matching nothing is offered as its own row ("Use this branch") so a hand-typed value still commits.
 
@@ -87,9 +91,9 @@ lucide-react, one line weight (`ICON_STROKE`), 16 to 18px, in the icon colour. A
 
 ## Pages
 
-**Home** opens with one sentence, "28 of 30 projects are up", and links to what is down, failed or deploying. Then what needs attention, with the way to it (left out when nothing does); every project as a tile, by folder; the recent deployments. A tile's colour is whether the project is up: plain when it is, danger when it is down, indigo with a `Lane` while it deploys, dashed when it is not on this server.
+**Home** greets by name and says how many projects are up, with links to what is down or failed. Then the last 30 days, a bar a day (point at one for its numbers), beside the blue card: what is going out now with its `Lane` and time, or else the last thing that went out. Then project cards: "Need a look" (down or failed, left out when there are none) and "Latest". The bars come from `GET /api/deployments/history`.
 
-**Projects** is one table in sections, one per folder, each head with its count and what is wrong inside. A head opens and closes its folder (kept in `localStorage['shipway.folders.closed']`; a search opens them all), and its name leads to the folder's own page (`?folder=<slug>`, `-` for none). That page has Add projects, a list to tick many at once, Rename and Delete; a new folder opens there with the list ready. A row's folder icon moves that one project. State and last deployment are two columns.
+**Projects** opens as cards: a card per folder with its projects inside, then the projects in no folder. A search or a filter shows the matching projects as cards. The switch at the right turns it into one table in sections, for comparing and sorting many (kept in `localStorage['shipway.projects.layout']`; its folders open and close, kept in `localStorage['shipway.folders.closed']`). A folder's name leads to its own page (`?folder=<slug>`, `-` for none), which has Add projects, a list to tick many at once, Rename and Delete; a new folder opens there with the list ready. The folder icon on a card or a row moves that one project.
 
 **A project** has a header (name, state, address, repository, branch, Open site, Deploy) and eight tabs:
 
@@ -114,7 +118,7 @@ A preview of a pull request is a project too, but its page has only the Overview
 
 **Settings** has its sections in a list on the left (above the content on a narrow screen).
 
-**Sign in, invitation** (`AuthShell`): the form on the left, the mark filling the right, a band on top on a phone.
+**Sign in, invitation** (`AuthShell`): one white card in the middle of the page, with a soft blue light rising behind it.
 
 ### Domains
 **Settings > Domains** (after General): one list card, a row per base domain (mono name, "n projects" under it, badges and text buttons at the right), then an "Add a domain" card. A certificate being made is a neutral "Setting up" badge, a problem is a danger badge with its reason and a Retry under the row.

@@ -39,7 +39,7 @@ export default function Login() {
   }
 
   return (
-    <AuthShell title="Sign in" busy={submitting}>
+    <AuthShell title="Welcome back" subtitle="Sign in to see how your projects are doing.">
       <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-4" noValidate>
         <Field label="Email">
           <Input
@@ -51,7 +51,7 @@ export default function Login() {
             autoFocus
             value={email}
             onChange={(event) => setEmail(event.target.value)}
-            className="h-11!"
+            className="h-12!"
           />
         </Field>
         <Field label="Password">
@@ -63,7 +63,7 @@ export default function Login() {
               required
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              className="h-11! pr-11"
+              className="h-12! pr-11"
             />
             <button
               type="button"
@@ -82,7 +82,7 @@ export default function Login() {
           </p>
         )}
 
-        <Button type="submit" loading={submitting} className="mt-2 h-11! w-full">
+        <Button type="submit" variant="dark" loading={submitting} className="mt-2 h-12! w-full">
           Sign in
         </Button>
       </form>

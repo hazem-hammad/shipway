@@ -157,6 +157,9 @@ describe('project scope: reading', () => {
     const list = (await get(app, cookie, '/api/deployments')).json() as { projectSlug: string }[];
     expect(list.map((row) => row.projectSlug)).toEqual(['mine']);
 
+    const history = (await get(app, cookie, '/api/deployments/history')).json() as { projectId: number }[];
+    expect(history.map((row) => row.projectId)).toEqual([mine.id]);
+
     await app.close();
   });
 });

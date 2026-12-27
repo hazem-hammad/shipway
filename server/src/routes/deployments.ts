@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import * as fs from 'node:fs';
 import { z } from 'zod';
@@ -18,6 +18,11 @@ const DEPLOYMENTS_LIST_LIMIT = 50;
  * pagination limits (`routes/audit.ts`). */
 const GLOBAL_DEPLOYMENTS_DEFAULT_LIMIT = 50;
 const GLOBAL_DEPLOYMENTS_MAX_LIMIT = 100;
+
+/** `GET /api/deployments/history`: every deployment of this many days, and of each project at least
+ * its last few, however old. */
+const HISTORY_DAYS = 30;
+const HISTORY_PER_PROJECT = 20;
 
 const globalListQuerySchema = z.object({ limit: z.coerce.number().int().positive().optional() });
 
@@ -98,6 +103,31 @@ export async function deploymentRoutes(app: FastifyInstance): Promise<void> {
       .where(scope)
       .orderBy(desc(deployments.id))
       .limit(limit)
+      .all();
+  });
+
+  // What the bars of Home and of the project cards are drawn from: how each deployment ended and how
+  // long it took, and nothing else about it. Newest first.
+  app.get('/api/deployments/history', async (request) => {
+    const allowed = accessibleProjectIds(app.db, currentUserId(request));
+    const ranked = app.db
+      .select({
+        id: deployments.id,
+        projectId: deployments.projectId,
+        status: deployments.status,
+        startedAt: deployments.startedAt,
+        finishedAt: deployments.finishedAt,
+        place: sql<number>`row_number() over (partition by ${deployments.projectId} order by ${deployments.id} desc)`.as('place'),
+      })
+      .from(deployments)
+      .where(allowed === null ? undefined : inArray(deployments.projectId, allowed.size > 0 ? [...allowed] : [-1]))
+      .as('ranked');
+
+    return app.db
+      .select({ id: ranked.id, projectId: ranked.projectId, status: ranked.status, startedAt: ranked.startedAt, finishedAt: ranked.finishedAt })
+      .from(ranked)
+      .where(or(lte(ranked.place, HISTORY_PER_PROJECT), gte(ranked.startedAt, Date.now() - HISTORY_DAYS * 86_400_000)))
+      .orderBy(desc(ranked.id))
       .all();
   });
 

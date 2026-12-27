@@ -30,10 +30,10 @@ const MAX_BAR = 44;
 const BAR: Record<DeploymentStatus, string> = {
   queued: 'bg-line-strong',
   running: 'bg-primary dot-pulse',
-  success: 'bg-bar-ok',
-  failed: 'bg-(--dot-danger)',
+  success: 'bg-bar',
+  failed: 'bg-bar-bad',
   rolled_back: 'bg-(--dot-warn)',
-  canceled: 'bg-line-strong',
+  canceled: 'bg-surface-3',
 };
 
 /** The last releases, oldest first: the colour is how each ended, the height how long it took. */
@@ -43,7 +43,7 @@ export function ReleaseTrack({ deployments, now = Date.now() }: { deployments: D
   const longest = Math.max(1, ...shown.map(took));
 
   return (
-    <ol aria-label="The last deployments, oldest first" className="flex h-11 items-end gap-[3px]">
+    <ol aria-label="The last deployments, oldest first" className="flex h-11 items-end gap-1">
       {shown.map((deployment) => {
         const time = took(deployment);
         const text = [
@@ -61,7 +61,7 @@ export function ReleaseTrack({ deployments, now = Date.now() }: { deployments: D
               className="group flex h-full w-full items-end rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               <span
-                className={`block w-full rounded-[3px] transition-opacity duration-150 group-hover:opacity-65 ${BAR[deployment.status]}`}
+                className={`block w-full rounded-[5px] transition-opacity duration-150 group-hover:opacity-65 ${BAR[deployment.status]}`}
                 // The square root keeps one slow build from flattening all the others.
                 style={{ height: Math.round(MIN_BAR + (MAX_BAR - MIN_BAR) * Math.sqrt(time / longest)) }}
               />

@@ -1,107 +1,107 @@
 @import 'tailwindcss';
 
-@import '@fontsource-variable/instrument-sans/wdth.css';
+@import '@fontsource-variable/outfit';
 @import '@fontsource/ibm-plex-mono/400.css';
 @import '@fontsource/ibm-plex-mono/500.css';
 
 /*
- * Shipway v3 design tokens (DESIGN.md explains them).
+ * Shipway v5 design tokens (DESIGN.md explains them): soft, rounded and airy. White cards float on a
+ * light grey page, blue is for what is going out and what to press, and black marks where you are.
  *
  * Plain custom properties on :root with a `.dark` override block, mapped into Tailwind through
- * `@theme inline`, so every utility flips with the `dark` class on <html>. The indigo is the one in
- * Shipway's own mark; the look is its own and not the Ops board's.
+ * `@theme inline`, so every utility flips with the `dark` class on <html>.
  *
  *   page background    bg-page                      secondary text      text-soft
- *   cards, tables      bg-surface                   labels, placeholder text-faint
- *   wells, hover       bg-surface-2                 links               text-link
+ *   cards, tables      bg-surface shadow-card       labels, placeholder text-faint
+ *   wells, fields      bg-surface-2                 links               text-link
  *   pressed, tracks    bg-surface-3                 selected            bg-accent-soft text-accent-text
- *   hairlines          border-line                  solid buttons       bg-primary text-primary-fg
+ *   hairlines          border-line                  main buttons        bg-primary text-primary-fg
  *   control borders    border-line-strong           focus               ring-focus
  *   semantic text      text-ok / -warn / -danger    semantic fills      bg-ok-tint / -warn-tint / -danger-tint
- *   side menu          text-side-ink(-2/-3), border-side-line, bg-side-hover, bg-side-on
- *   sign-in panel      bg-brand                     release bars        bg-bar-ok
+ *   where you are      bg-ink text-page             bars                bg-bar, bg-bar-bad, bg-bar-day
+ *   the blue card      bg-brand text-white, text-brand-tint
  *
- *   type (px)          2xs 11 · xs 12 · sm 13 · base 14 · lg 14 · xl 15 · 2xl 18 · 3xl 26
+ *   type (px)          2xs 11 · xs 12.5 · sm 13.5 · base 15 · lg 16 · xl 17 · 2xl 20 · 3xl 32
  */
 
 :root {
-  --bg: #f1f2f8;
+  color-scheme: light;
+  --bg: #f3f4f7;
   --surface: #ffffff;
-  --surface-2: #f6f6fb;
-  --surface-3: #eaebf4;
-  --border: #e3e4ee;
-  --border-strong: #c8cad9;
-  --text: #191a2c;
-  --text-soft: #52556b;
-  --text-faint: #666980;
-  --icon: #666980;
-  --primary: #3d3bf3;
-  --primary-hover: #2b29cf;
+  --surface-2: #f5f6f9;
+  --surface-3: #ebeef3;
+  --border: #e8ebf0;
+  --border-strong: #d3d8e1;
+  --text: #15171c;
+  --text-soft: #5d6370;
+  --text-faint: #6b717e;
+  --icon: #6b717e;
+  --primary: #1b62f5;
+  --primary-hover: #124fd0;
   --primary-fg: #ffffff;
-  --accent-soft: #ecebff;
-  --accent-text: #322fd6;
-  --ok: #14764b;
+  --accent-soft: #e4edff;
+  --accent-text: #1552cf;
+  --ok: #0c7343;
   --warn: #855a08;
-  --danger: #c02a35;
-  --ok-tint: #dcf5e8;
-  --ok-tint-fg: #14764b;
+  --danger: #c22a2a;
+  --ok-tint: #e1f6ea;
+  --ok-tint-fg: #0c7343;
   --warn-tint: #fdf1d3;
-  --danger-tint: #fdeaec;
-  --dot-ok: #1fa56c;
+  --danger-tint: #ffe9e9;
+  --dot-ok: #22b06b;
   --dot-warn: #d9921a;
-  --dot-danger: #dc3545;
-  --dot-idle: #c3c5d4;
-  --bar-ok: #8fd6b3;
-  --link: #322fd6;
-  --focus: rgb(61 59 243 / 0.5);
-  --brand: #3d3bf3;
-  --brand-tint: #b3b2ff;
-  --side-ink: #191a2c;
-  --side-ink-2: #474a60;
-  --side-ink-3: #666980;
-  --side-line: #dfe0ec;
-  --side-hover: #e6e7f2;
-  --side-on: #ffffff;
+  --dot-danger: #e23d3d;
+  --dot-idle: #bcc3cf;
+  --bar: #cdd5e2;
+  --bar-bad: #ff8585;
+  --bar-day: #a9c6ff;
+  --link: #1552cf;
+  --focus: rgb(27 98 245 / 0.45);
+  --brand: #1b62f5;
+  --brand-tint: #dbe7ff;
+  --glow: rgb(27 98 245 / 0.55);
+  --card-shadow: 0 1px 2px rgb(27 35 64 / 0.06), 0 14px 34px -24px rgb(27 35 64 / 0.28);
+  --float-shadow: 0 2px 6px rgb(27 35 64 / 0.06), 0 24px 60px -20px rgb(27 35 64 / 0.3);
 }
 
 .dark {
-  --bg: #0e0f17;
-  --surface: #15161f;
-  --surface-2: #1c1d29;
-  --surface-3: #272937;
-  --border: #292b3a;
-  --border-strong: #444760;
-  --text: #ebebf4;
-  --text-soft: #b3b5c8;
-  --text-faint: #9a9db3;
-  --icon: #9a9db3;
-  --primary: #8b89ff;
-  --primary-hover: #a4a2ff;
-  --primary-fg: #100f2e;
-  --accent-soft: #26254f;
-  --accent-text: #b5b4ff;
-  --ok: #4bce97;
+  color-scheme: dark;
+  --bg: #0d0f13;
+  --surface: #171a20;
+  --surface-2: #1e222a;
+  --surface-3: #2a2f39;
+  --border: #282d37;
+  --border-strong: #414856;
+  --text: #f0f2f6;
+  --text-soft: #b0b6c3;
+  --text-faint: #979eac;
+  --icon: #979eac;
+  --primary: #2f6ff5;
+  --primary-hover: #4a83ff;
+  --primary-fg: #ffffff;
+  --accent-soft: #1b2c52;
+  --accent-text: #9dbfff;
+  --ok: #56d195;
   --warn: #e6bb55;
-  --danger: #f98c93;
-  --ok-tint: #16342a;
-  --ok-tint-fg: #4bce97;
+  --danger: #ff9292;
+  --ok-tint: #143526;
+  --ok-tint-fg: #56d195;
   --warn-tint: #3a2e12;
-  --danger-tint: #45202a;
-  --dot-ok: #4bce97;
+  --danger-tint: #452024;
+  --dot-ok: #3ecb85;
   --dot-warn: #e6bb55;
-  --dot-danger: #f4707a;
-  --dot-idle: #5a5d75;
-  --bar-ok: #2f8a65;
-  --link: #a9a7ff;
-  --focus: rgb(164 162 255 / 0.6);
-  --brand: #3230cf;
-  --brand-tint: #a3a1f5;
-  --side-ink: #ebebf4;
-  --side-ink-2: #b3b5c8;
-  --side-ink-3: #9a9db3;
-  --side-line: #242635;
-  --side-hover: #1a1b27;
-  --side-on: #262838;
+  --dot-danger: #f46a6a;
+  --dot-idle: #596171;
+  --bar: #434b5b;
+  --bar-bad: #e06464;
+  --bar-day: #35568f;
+  --link: #8fb5ff;
+  --focus: rgb(121 165 255 / 0.6);
+  --brand: #1f5fe6;
+  --brand-tint: #d3e1ff;
+  --glow: rgb(27 98 245 / 0.42);
+  --card-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
+  --float-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 24px 60px -20px rgb(0 0 0 / 0.7);
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -137,13 +137,9 @@
   --color-danger-tint: var(--danger-tint);
   --color-brand: var(--brand);
   --color-brand-tint: var(--brand-tint);
-  --color-bar-ok: var(--bar-ok);
-  --color-side-ink: var(--side-ink);
-  --color-side-ink-2: var(--side-ink-2);
-  --color-side-ink-3: var(--side-ink-3);
-  --color-side-line: var(--side-line);
-  --color-side-hover: var(--side-hover);
-  --color-side-on: var(--side-on);
+  --color-bar: var(--bar);
+  --color-bar-bad: var(--bar-bad);
+  --color-bar-day: var(--bar-day);
   --color-white: #ffffff;
   --color-black: #000000;
   --color-transparent: transparent;
@@ -156,25 +152,28 @@
   --color-term-err: #f87171;
 
   /* ---- type ---- */
-  --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Outfit Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --text-2xs: 0.6875rem; /* 11px section labels */
-  --text-xs: 0.75rem; /*    12px table headers, meta */
-  --text-sm: 0.8125rem; /*  13px table cells, descriptions, labels */
-  --text-base: 0.875rem; /* 14px body, controls */
-  --text-lg: 0.875rem; /*   14px page subtitle, explainers */
-  --text-xl: 0.9375rem; /*  15px card title */
-  --text-2xl: 1.125rem; /*  18px empty-state headline */
-  --text-3xl: 1.625rem; /*  26px page title */
-  --text-3xl--line-height: 1.2;
+  --text-2xs: 0.6875rem; /* 11px counts */
+  --text-xs: 0.78125rem; /* 12.5px table headers, meta */
+  --text-sm: 0.84375rem; /* 13.5px table cells, descriptions, labels */
+  --text-base: 0.9375rem; /* 15px body, controls */
+  --text-lg: 1rem; /*       16px page subtitle */
+  --text-xl: 1.0625rem; /*  17px card title */
+  --text-2xl: 1.25rem; /*   20px empty-state headline */
+  --text-3xl: 2rem; /*      32px page title */
+  --text-3xl--line-height: 1.15;
   --text-3xl--letter-spacing: -0.02em;
 
   /* ---- corners: small on small things, round on big ones ---- */
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 9px;
-  --radius-2xl: 14px;
+  --radius-md: 8px;
+  --radius-lg: 11px;
+  --radius-xl: 14px;
+  --radius-2xl: 22px;
+
+  --shadow-card: var(--card-shadow);
+  --shadow-lg: var(--float-shadow);
 }
 
 @layer base {
@@ -182,7 +181,7 @@
     background-color: var(--bg);
     color: var(--text);
     font-family: var(--font-sans);
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
   }
@@ -201,20 +200,19 @@
   text-align: left;
 
   & thead th {
-    height: 36px;
-    padding: 0 16px;
-    background: var(--surface-2);
+    height: 46px;
+    padding: 0 20px;
     border-bottom: 1px solid var(--border);
-    font-size: 0.75rem;
-    font-weight: 600;
+    font-size: 0.78125rem;
+    font-weight: 500;
     color: var(--text-faint);
     white-space: nowrap;
   }
 
   & tbody td {
-    height: 48px;
-    padding: 6px 16px;
-    font-size: 0.8125rem;
+    height: 58px;
+    padding: 8px 20px;
+    font-size: 0.84375rem;
   }
 
   & tbody tr + tr td {
@@ -228,7 +226,7 @@
   @media (width < 40rem) {
     & thead th,
     & tbody td {
-      padding-inline: 12px;
+      padding-inline: 14px;
     }
   }
 }
@@ -269,20 +267,8 @@
   animation: lane var(--lane-time, 1.4s) linear infinite;
 }
 
-/* Once, when the sign-in page opens. */
-@keyframes lane-in {
-  from {
-    transform: translateX(-90px);
-  }
-}
-
-.lane-in {
-  animation: lane-in 1.1s cubic-bezier(0.16, 1, 0.3, 1) backwards;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .lane-run,
-  .lane-in {
+  .lane-run {
     animation: none;
   }
 }
