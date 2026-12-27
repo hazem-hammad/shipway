@@ -5,7 +5,7 @@
  */
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Play, RotateCw, ScrollText, Square } from 'lucide-react';
+import { Play, RotateCw, Square } from 'lucide-react';
 import { projectProcessAction, type ProcessAction } from '../../api';
 import { useProjectLogs, useProjectProcess } from '../../hooks';
 import { LogTerminal } from '../../components/LogTerminal';
@@ -23,7 +23,7 @@ export default function LogsTab({ projectId }: { projectId: number }) {
     <div className="flex flex-col gap-4">
       <ProcessCard projectId={projectId} />
       <Card>
-        <CardHeader icon={<ScrollText size={20} strokeWidth={ICON_STROKE} />} title="Logs" description="The newest lines, refreshed every few seconds." />
+        <CardHeader title="Logs" description="The newest lines, refreshed every few seconds." />
         <div className="mt-5">
           {query.isPending ? (
             <Skeleton className="h-96 w-full" />

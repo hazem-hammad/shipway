@@ -12,7 +12,7 @@
 import { type FormEvent, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'wouter';
-import { Bell, Copy, HeartPulse, Lock, Plus, Settings as SettingsIcon, Terminal, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import {
   ApiError,
   cloneProject,
@@ -105,7 +105,6 @@ function NotificationsCard({ projectId }: { projectId: number }) {
   return (
     <Card>
       <CardHeader
-        icon={<Bell size={20} strokeWidth={ICON_STROKE} />}
         title="Notifications"
         description="Email addresses that hear about this project's deploys."
       />
@@ -330,7 +329,7 @@ function GeneralCard({ project, onSaved }: { project: Project; onSaved: () => vo
 
   return (
     <Card>
-      <CardHeader icon={<SettingsIcon size={20} strokeWidth={ICON_STROKE} />} title="General" description="Name and the branch Shipway deploys." />
+      <CardHeader title="General" description="Name and the branch Shipway deploys." />
       <form onSubmit={(event) => void handleSubmit(event)} className="mt-5 flex max-w-[560px] flex-col gap-4" noValidate>
         <Field label="Name">
           <Input required value={name} onChange={(event) => change(setName)(event.target.value)} />
@@ -409,7 +408,6 @@ function BuildRuntimeCard({ project, onSaved }: { project: Project; onSaved: () 
   return (
     <Card>
       <CardHeader
-        icon={<Terminal size={20} strokeWidth={ICON_STROKE} />}
         title="Build & runtime"
         description="Runtime version and the commands that install, build, and start this project."
       />
@@ -530,7 +528,7 @@ function HealthDeploysCard({ project, onSaved }: { project: Project; onSaved: ()
 
   return (
     <Card>
-      <CardHeader icon={<HeartPulse size={20} strokeWidth={ICON_STROKE} />} title="Health & deploys" description="What happens after a build finishes." />
+      <CardHeader title="Health & deploys" description="What happens after a build finishes." />
       <form onSubmit={(event) => void handleSubmit(event)} className="mt-5 flex max-w-[560px] flex-col gap-4" noValidate>
         <Field label="Health check path" hint="Checked after each deploy before the release goes live. Optional.">
           <Input mono placeholder="/up" value={healthCheckPath} onChange={(event) => change(setHealthCheckPath)(event.target.value)} />
@@ -619,7 +617,6 @@ function PasswordProtectionCard({ project, onSaved }: { project: Project; onSave
   return (
     <Card>
       <CardHeader
-        icon={<Lock size={20} strokeWidth={ICON_STROKE} />}
         title="Password protection"
         description="Puts an HTTP basic auth prompt in front of the whole site. Gates who can reach it — it does not stop someone who has signed in from viewing the page source."
       />
@@ -756,7 +753,6 @@ function CloneCard({ project }: { project: Project }) {
   return (
     <Card>
       <CardHeader
-        icon={<Copy size={20} strokeWidth={ICON_STROKE} />}
         title="Clone project"
         description="Creates a second project with these settings, on a new subdomain, with its own copy of the data."
       />

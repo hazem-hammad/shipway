@@ -6,10 +6,9 @@
  * failure there does not roll the release back.
  */
 import { type FormEvent, useState } from 'react';
-import { PlayCircle, Rocket } from 'lucide-react';
 import { ApiError, patchProject, type Project } from '../../api';
 import { useProject } from '../../hooks';
-import { Button, Card, CardHeader, ICON_STROKE, Skeleton, Textarea } from '../../components/ui';
+import { Button, Card, CardHeader, Skeleton, Textarea } from '../../components/ui';
 import { LARAVEL_POST_DEPLOY_SCRIPT, LARAVEL_PRE_DEPLOY_SCRIPT } from '../../../../server/src/deploy/laravel.js';
 
 export default function ScriptsTab({ projectId }: { projectId: number }) {
@@ -74,7 +73,6 @@ function ScriptsForm({ project }: { project: Project }) {
     <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-4" noValidate>
       <Card>
         <CardHeader
-          icon={<PlayCircle size={20} strokeWidth={ICON_STROKE} />}
           title="Pre-deploy script"
           description="Runs after export and env write, before install/build. A non-zero exit fails the deploy."
           action={
@@ -98,7 +96,6 @@ function ScriptsForm({ project }: { project: Project }) {
 
       <Card>
         <CardHeader
-          icon={<Rocket size={20} strokeWidth={ICON_STROKE} />}
           title="Post-deploy script"
           description="Runs once the release is live and healthy. A failure here does not roll back."
           action={

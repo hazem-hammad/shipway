@@ -21,7 +21,7 @@
  */
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, FolderGit2, Globe, RefreshCw, Shield, UserPlus, Users as UsersIcon } from 'lucide-react';
+import { Check, Copy, FolderGit2, Globe, RefreshCw, Shield, Users as UsersIcon } from 'lucide-react';
 import {
   ApiError,
   changeUserRole,
@@ -74,7 +74,7 @@ export default function TeamSection() {
         <>
           {pending.length > 0 && (
             <Card>
-              <CardHeader icon={<UserPlus size={20} strokeWidth={ICON_STROKE} />} title={`Pending invites (${String(pending.length)})`} />
+              <CardHeader title={`Pending invites (${String(pending.length)})`} />
               <div className="mt-4 divide-y divide-line">
                 {pending.map((user) => (
                   <PendingInviteRow key={user.id} user={user} canManage={canManage} />
@@ -84,7 +84,7 @@ export default function TeamSection() {
           )}
 
           <Card>
-            <CardHeader icon={<UsersIcon size={20} strokeWidth={ICON_STROKE} />} title={`Active members (${String(active.length)})`} />
+            <CardHeader title={`Active members (${String(active.length)})`} />
             <div className="mt-4 divide-y divide-line">
               {active.map((user) => (
                 <ActiveMemberRow key={user.id} user={user} isSelf={meQuery.data?.id === user.id} canManage={canManage} />
@@ -140,7 +140,7 @@ function InviteCard() {
 
   return (
     <Card>
-      <CardHeader icon={<UserPlus size={20} strokeWidth={ICON_STROKE} />} title="Invite member" description="Send an email invite to join this workspace." />
+      <CardHeader title="Invite member" description="Send an email invite to join this workspace." />
       <div className="mt-5">
         {result ? (
           <div className="max-w-[560px]">

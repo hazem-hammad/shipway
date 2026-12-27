@@ -5,7 +5,7 @@
  */
 import { type FormEvent, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, KeyRound, Plus } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { ApiError, createApiToken, revokeApiToken, type ApiToken, type CreatedApiToken, type TokenScope } from '../../api';
 import { useApiTokens } from '../../hooks';
 import { Badge, Button, Card, CardHeader, Field, ICON_STROKE, Input, Select, Skeleton } from '../../components/ui';
@@ -23,7 +23,7 @@ export default function TokensSection() {
     <div className="flex flex-col gap-4">
       <CreateCard />
       <Card>
-        <CardHeader icon={<KeyRound size={20} strokeWidth={ICON_STROKE} />} title="Your tokens" description="Only you can see and revoke these." />
+        <CardHeader title="Your tokens" description="Only you can see and revoke these." />
         <div className="mt-4">
           {tokensQuery.isPending ? (
             <div className="flex flex-col gap-4">
@@ -75,7 +75,6 @@ function CreateCard() {
   return (
     <Card>
       <CardHeader
-        icon={<Plus size={20} strokeWidth={ICON_STROKE} />}
         title="New API token"
         description="Lets another tool deploy your projects without your password."
       />

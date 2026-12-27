@@ -4,7 +4,7 @@
  */
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { FolderTree, Gauge, Globe, ShieldCheck, Webhook, Wrench } from 'lucide-react';
+import { Wrench } from 'lucide-react';
 import { createDeployHook, removeDeployHook, type Project, type ProjectOptions } from '../../api';
 import { useIsAdmin } from '../../hooks';
 import { Badge, Button, Card, CardHeader, CopyRow, Field, ICON_STROKE, Input, ReadOnlyNotice, Textarea } from '../../components/ui';
@@ -15,14 +15,12 @@ const text = (value: number | null): string => (value === null ? '' : String(val
 
 function OptionsCard({
   project,
-  icon,
   title,
   description,
   collect,
   children,
 }: {
   project: Project;
-  icon: ReactNode;
   title: string;
   description: string;
   /** The options to save, or a sentence saying what is wrong. */
@@ -40,7 +38,7 @@ function OptionsCard({
 
   return (
     <Card>
-      <CardHeader icon={icon} title={title} description={description} />
+      <CardHeader title={title} description={description} />
       <form onSubmit={handleSubmit} className="mt-5 flex max-w-[560px] flex-col gap-4" noValidate>
         {children(card.touch)}
         <SaveRow saving={card.saving} dirty={card.dirty} error={card.error} provisionError={card.provisionError} />
@@ -90,7 +88,6 @@ export function SourceCard({ project }: { project: Project }) {
   return (
     <OptionsCard
       project={project}
-      icon={<FolderTree size={20} strokeWidth={ICON_STROKE} />}
       title="Repository folder"
       description="For a repository that holds more than one app."
       collect={() => ({ rootDir: rootDir.trim().replace(/^\.?\/+|\/+$/g, ''), watchPaths: lines(watchPaths) })}
@@ -162,7 +159,6 @@ export function WebCard({ project }: { project: Project }) {
   return (
     <OptionsCard
       project={project}
-      icon={<Globe size={20} strokeWidth={ICON_STROKE} />}
       title="Web server"
       description="Limits, redirects and headers for every address of this project."
       collect={collect}
@@ -218,7 +214,6 @@ export function AccessCard({ project }: { project: Project }) {
   return (
     <OptionsCard
       project={project}
-      icon={<ShieldCheck size={20} strokeWidth={ICON_STROKE} />}
       title="Access"
       description="Close the site for a while, or to everyone but some addresses."
       collect={() => ({ allowedIps: lines(allowedIps), maintenance, maintenanceMessage: maintenanceMessage.trim() })}
@@ -295,7 +290,6 @@ export function LimitsCard({ project }: { project: Project }) {
   return (
     <OptionsCard
       project={project}
-      icon={<Gauge size={20} strokeWidth={ICON_STROKE} />}
       title={hasProcess ? 'Deploy checks & limits' : 'Deploy checks'}
       description="How a new release is checked, and how much is kept."
       collect={collect}
@@ -375,7 +369,6 @@ export function DeployHookCard({ project }: { project: Project }) {
   return (
     <Card>
       <CardHeader
-        icon={<Webhook size={20} strokeWidth={ICON_STROKE} />}
         title="Deploy hook"
         description="A secret address that deploys this project when it is called: for GitLab, Bitbucket, a CI job or a script."
         action={project.hasDeployHook ? <Badge tone="ok">On</Badge> : undefined}

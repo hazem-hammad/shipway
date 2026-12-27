@@ -7,7 +7,7 @@
  * keeps comments and unparseable lines intact — lives in `components/EnvDraft.tsx`, shared with New
  * Project. This file is just the saving half: load, hand the text to the draft, `PUT` it back.
  */
-import { Check, Copy, KeyRound } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { ApiError, putProjectEnv, type EnvApplyResult } from '../../api';
 import { useProjectEnv, useProjectEnvPreview } from '../../hooks';
 import { EnvDraftEditor, useEnvDraft, type EnvDraft } from '../../components/EnvDraft';
@@ -57,7 +57,6 @@ function EnvEditorForm({ projectId, initialContent }: { projectId: number; initi
   return (
     <Card>
       <CardHeader
-        icon={<KeyRound size={20} strokeWidth={ICON_STROKE} />}
         title="Environment variables"
         description="Written to .env on save and on every deploy. Saving restarts the workers so they pick them up."
       />

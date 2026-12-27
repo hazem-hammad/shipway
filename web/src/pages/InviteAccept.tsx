@@ -1,7 +1,7 @@
 /**
  * Public invite-accept page (route `/invite/:token`) — must render for a visitor with no session at
  * all, so it's wired into App.tsx's `AuthenticatedGate` right next to `/login`, not behind the
- * authenticated `<Layout>` switch. Mirrors Login's centered-card layout.
+ * authenticated `<Layout>` switch. It shares Login's shell.
  *
  * `GET /api/invite/:token` decides which of two states renders: an invalid/expired/already-used
  * token gets one calm dead-end message (the server's `{email: '', valid: false}` response
@@ -46,7 +46,7 @@ export default function InviteAccept() {
 
 function InvalidInvite() {
   return (
-    <div className="flex flex-col items-center gap-4 text-center">
+    <div className="flex flex-col items-start gap-4">
       <p className="text-base text-soft">This invite link is invalid or has expired.</p>
       <Link href="/login" className="text-sm font-medium text-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
         Go to sign in

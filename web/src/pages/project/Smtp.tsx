@@ -12,10 +12,9 @@
  */
 import { type FormEvent, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Mail } from 'lucide-react';
 import { ApiError, putProjectSmtp, type Project, type ProjectSmtpMode } from '../../api';
 import { useProject, useSettings } from '../../hooks';
-import { Button, Card, CardHeader, Field, ICON_STROKE, Input, Select, Skeleton } from '../../components/ui';
+import { Button, Card, CardHeader, Field, Input, Select, Skeleton } from '../../components/ui';
 import { SES_DEFAULT_REGION, SES_REGIONS, SES_SMTP_PORT, sesSmtpHost } from '../../lib/ses';
 import { SMTP_OPTIONS } from '../../lib/smtp';
 
@@ -100,7 +99,7 @@ function SmtpForm({ project, baseDomain }: { project: Project; baseDomain: strin
 
   return (
     <Card>
-      <CardHeader icon={<Mail size={20} strokeWidth={ICON_STROKE} />} title="SMTP" description="How this project sends mail." />
+      <CardHeader title="SMTP" description="How this project sends mail." />
 
       <form onSubmit={(event) => void handleSubmit(event)} className="mt-5 flex max-w-[640px] flex-col gap-4" noValidate>
         <div role="radiogroup" aria-label="SMTP mode" className="flex flex-col gap-2">

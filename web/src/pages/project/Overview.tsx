@@ -10,6 +10,7 @@ import type { DomainState, Project, ProjectDomains, ProjectType } from '../../ap
 import { useDeployments, useFolders, useIsAdmin, useProjectDomains } from '../../hooks';
 import { DomainStatusBadge } from '../../components/DomainStatus';
 import { DurationText } from '../../components/Duration';
+import { ReleaseTrack, TRACK_LENGTH } from '../../components/Releases';
 import { DeployStatus, RuntimeStatus, TRIGGER_LABEL } from '../../components/status';
 import { Badge, BranchLabel, Button, Card, Chip, CopyIconButton, ICON_STROKE, Skeleton, TableCard } from '../../components/ui';
 import { formatRelativeTime, formatTimestamp, shortSha } from '../../lib/format';
@@ -182,6 +183,7 @@ function LastDeployment({ projectId }: { projectId: number }) {
         ) : !last ? (
           <p className="text-sm text-soft">This project has not been deployed yet. Press Deploy to build it.</p>
         ) : (
+          <>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="min-w-0 flex-1 basis-64">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -205,6 +207,16 @@ function LastDeployment({ projectId }: { projectId: number }) {
               Open its log
             </Link>
           </div>
+          {query.data.length > 1 && (
+            <div className="mt-4 border-t border-line pt-4">
+              <ReleaseTrack deployments={query.data} />
+              <p className="mt-2 flex flex-wrap justify-between gap-x-4 text-xs text-soft">
+                <span>The last {Math.min(query.data.length, TRACK_LENGTH)} deployments. A taller bar took longer.</span>
+                <span>Newest on the right</span>
+              </p>
+            </div>
+          )}
+          </>
         )}
       </div>
     </Card>

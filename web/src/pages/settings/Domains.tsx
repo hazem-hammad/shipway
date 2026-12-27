@@ -4,11 +4,10 @@
  */
 import { type FormEvent, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Globe, Plus } from 'lucide-react';
 import { addBaseDomain, removeBaseDomain, retryBaseDomain, setDefaultBaseDomain, type BaseDomain, type BaseDomains } from '../../api';
 import { useBaseDomains, useIsAdmin } from '../../hooks';
 import { certNote, DomainStatusBadge } from '../../components/DomainStatus';
-import { Badge, Button, Card, CardHeader, Field, ICON_STROKE, Input, ReadOnlyNotice, Skeleton } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, Field, Input, ReadOnlyNotice, Skeleton } from '../../components/ui';
 import { errorMessage } from '../project/form';
 
 export default function DomainsSection() {
@@ -19,7 +18,6 @@ export default function DomainsSection() {
     <div className="flex flex-col gap-4">
       <Card>
         <CardHeader
-          icon={<Globe size={20} strokeWidth={ICON_STROKE} />}
           title="Domains"
           description="Projects get an address under one of these. A project can also have domains of its own, on its Domains page."
         />
@@ -211,7 +209,6 @@ function AddCard() {
   return (
     <Card>
       <CardHeader
-        icon={<Plus size={20} strokeWidth={ICON_STROKE} />}
         title="Add a domain"
         description="It must be on Cloudflare. Shipway gets one certificate for it and everything under it."
       />

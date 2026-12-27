@@ -86,7 +86,6 @@ function DatabaseCard({ database, baseDomain }: { database: DatabaseListItem; ba
   return (
     <Card>
       <CardHeader
-        icon={<DatabaseIcon size={20} strokeWidth={ICON_STROKE} />}
         title={database.name}
         description={`${ENGINE_LABEL[database.engine]} on ${database.connectionName ?? `${database.host}:${String(database.port)}`}`}
         action={

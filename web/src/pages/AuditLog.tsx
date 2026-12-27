@@ -30,8 +30,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   Bell,
-  ClipboardList,
-  Database as DatabaseIcon,
+    Database as DatabaseIcon,
   FolderGit2,
   GitBranch,
   KeyRound,
@@ -681,7 +680,7 @@ function RecordActivityCard() {
 
   return (
     <Card>
-      <CardHeader icon={<ClipboardList size={20} strokeWidth={ICON_STROKE} />} title="Record activity" />
+      <CardHeader title="Record activity" />
       <div className="mt-4 flex flex-col gap-4">
         {configQuery.isPending ? (
           <Skeleton className="h-24 w-full" />

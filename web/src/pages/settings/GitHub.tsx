@@ -65,7 +65,6 @@ export default function GithubSection() {
   return (
     <Card>
       <CardHeader
-        icon={<GitBranch size={20} strokeWidth={ICON_STROKE} />}
         title="GitHub"
         description={state ? DESCRIPTION[state] : 'Shipway deploys from GitHub through a GitHub App.'}
       />

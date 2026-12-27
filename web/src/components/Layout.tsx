@@ -1,6 +1,7 @@
 /**
- * The app shell (DESIGN.md, Shell): the blue side menu beside the page. It folds to a 56px icon rail
- * (remembered), and under 900px it is a drawer opened from a bar at the top.
+ * The app shell (DESIGN.md, Shell): the side menu lies on the background and the page on a white sheet
+ * beside it. The menu folds to a 56px icon rail (remembered), and under 900px it is a drawer opened from
+ * a bar at the top. While something deploys, the menu says so on every page.
  */
 import { type ComponentType, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -22,15 +23,17 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { logout, type Me } from '../api';
+import { isPendingDeploymentStatus, logout, type Me } from '../api';
+import { useGlobalDeployments } from '../hooks';
 import { resolvedTheme, setTheme, type ResolvedTheme } from '../lib/theme';
+import { Lane } from './Releases';
 import { ICON_STROKE } from './ui';
 
 const COLLAPSE_KEY = 'shipway.sidebar';
 /** Below this width the menu is a drawer; matches the shell's `min-[900px]` classes. */
 const PHONE_QUERY = '(max-width: 899px)';
 
-const SIDE_FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white';
+const SIDE_FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus';
 
 interface NavItem {
   href: string;
@@ -107,7 +110,7 @@ function NavLink({ item, active, collapsed, onNavigate }: { item: NavItem; activ
         aria-label={collapsed ? item.label : undefined}
         className={`flex h-9 items-center rounded-lg text-base transition-colors duration-150 ease-out ${SIDE_FOCUS} ${
           collapsed ? 'justify-center' : 'gap-2.5 px-2.5'
-        } ${active ? 'bg-side-on font-semibold text-side-ink' : 'font-medium text-side-ink-2 hover:bg-side-hover hover:text-side-ink'}`}
+        } ${active ? 'bg-side-on font-semibold text-accent-text ring-1 ring-side-line' : 'font-medium text-side-ink-2 hover:bg-side-hover hover:text-side-ink'}`}
       >
         <Icon size={18} strokeWidth={ICON_STROKE} className="shrink-0" />
         {!collapsed && <span className="truncate">{item.label}</span>}
@@ -120,11 +123,41 @@ function NavLink({ item, active, collapsed, onNavigate }: { item: NavItem; activ
 function Brand({ collapsed = false, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
   return (
     <Link href="/" onClick={onNavigate} aria-label="Shipway home" className={`flex items-center gap-2 rounded-lg p-1 ${SIDE_FOCUS}`}>
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white">
-        <img src="/logo-sidebar.png" alt="" className="h-5 w-5" />
-      </span>
-      {!collapsed && <span className="text-[16px] font-semibold text-side-ink">Shipway</span>}
+      <img src="/logo.png" alt="" className="h-7 w-7 shrink-0" />
+      {!collapsed && <span className="text-[17px] font-semibold tracking-[-0.02em] text-side-ink">Shipway</span>}
     </Link>
+  );
+}
+
+/** What is being deployed right now, on every page, and the way to its log. Nothing when nothing is. */
+function Deploying({ collapsed, onNavigate }: { collapsed: boolean; onNavigate: () => void }) {
+  const running = useGlobalDeployments().data?.filter((deployment) => isPendingDeploymentStatus(deployment.status)) ?? [];
+  const first = running.find((deployment) => deployment.status === 'running') ?? running[0];
+  if (!first) return null;
+  const waiting = first.status === 'queued';
+  const label = `${waiting ? 'Queued' : 'Deploying'}: ${first.projectName}`;
+
+  return (
+    <span className="group relative mx-2.5 mb-2.5 block">
+      <Link
+        href={`/projects/${String(first.projectId)}/deployments/${String(first.id)}`}
+        onClick={onNavigate}
+        aria-label={collapsed ? label : undefined}
+        className={`block rounded-xl bg-accent-soft text-accent-text transition-colors duration-150 ease-out hover:bg-side-hover ${SIDE_FOCUS} ${collapsed ? 'px-1.5 py-3' : 'p-3'}`}
+      >
+        {!collapsed && (
+          <span className="mb-2 block text-sm">
+            <span className="block truncate font-semibold">{first.projectName}</span>
+            <span className="block text-xs">
+              {waiting ? 'Waiting to deploy' : 'Deploying now'}
+              {running.length > 1 && `, and ${String(running.length - 1)} more`}
+            </span>
+          </span>
+        )}
+        <Lane running={!waiting} />
+      </Link>
+      {collapsed && <RailTip label={label} />}
+    </span>
   );
 }
 
@@ -196,7 +229,7 @@ export default function Layout({ user, children }: { user: Me; children: ReactNo
   return (
     <div className="min-h-screen bg-page min-[900px]:flex">
       {phone && (
-        <header inert={drawer} className="side-surface sticky top-0 z-20 flex h-12 items-center gap-1 px-2">
+        <header inert={drawer} className="sticky top-0 z-20 bg-page flex h-12 items-center gap-1 px-2">
           <SideIconButton label="Open the menu" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}>
             <Menu size={20} strokeWidth={ICON_STROKE} />
           </SideIconButton>
@@ -212,7 +245,7 @@ export default function Layout({ user, children }: { user: Me; children: ReactNo
         <aside
           ref={drawerRef}
           {...(drawer ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Menu' } : {})}
-          className={`side-surface flex flex-col ${
+          className={`flex flex-col bg-page ${
             phone ? 'fixed inset-y-0 left-0 z-40 w-[272px] shadow-lg' : `sticky top-0 z-20 h-screen shrink-0 transition-[width] duration-200 ease-out ${collapsed ? 'w-14' : 'w-[228px]'}`
           }`}
         >
@@ -237,7 +270,7 @@ export default function Layout({ user, children }: { user: Me; children: ReactNo
                 href="/projects/new"
                 onClick={closeDrawer}
                 aria-label={collapsed ? 'New project' : undefined}
-                className="flex h-9 items-center justify-center gap-1.5 rounded-lg bg-white text-base font-semibold text-[#1558bc] transition-colors duration-150 ease-out hover:bg-[#e9f2fe] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-side"
+                className="flex h-9 items-center justify-center gap-1.5 rounded-lg bg-primary text-base font-semibold text-primary-fg transition-colors duration-150 ease-out hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-page"
               >
                 <Plus size={17} strokeWidth={2.25} aria-hidden />
                 {!collapsed && 'New project'}
@@ -253,6 +286,8 @@ export default function Layout({ user, children }: { user: Me; children: ReactNo
               <NavLink key={item.href} item={item} active={isActive(item.href)} collapsed={collapsed} onNavigate={closeDrawer} />
             ))}
           </nav>
+
+          <Deploying collapsed={collapsed} onNavigate={closeDrawer} />
 
           <div className="relative border-t border-side-line p-2">
             {menuOpen && (
@@ -289,7 +324,7 @@ export default function Layout({ user, children }: { user: Me; children: ReactNo
               title={collapsed ? user.name : undefined}
               className={`flex w-full items-center rounded-lg p-1.5 text-left transition-colors duration-150 ease-out hover:bg-side-hover ${SIDE_FOCUS} ${collapsed ? 'justify-center' : 'gap-2.5'}`}
             >
-              <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-side-on text-xs font-semibold text-side-ink">
+              <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent-text">
                 {user.name.slice(0, 1).toUpperCase()}
               </span>
               {!collapsed && (
@@ -306,7 +341,7 @@ export default function Layout({ user, children }: { user: Me; children: ReactNo
         </aside>
       )}
 
-      <main inert={drawer} className="min-w-0 flex-1">
+      <main inert={drawer} className="min-h-[calc(100vh-3rem)] min-w-0 flex-1 border-line bg-surface max-[899px]:border-t min-[900px]:my-2 min-[900px]:mr-2 min-[900px]:min-h-0 min-[900px]:rounded-2xl min-[900px]:border">
         <div className="mx-auto w-full max-w-[1360px] px-4 py-5 sm:px-6 min-[900px]:px-8 min-[900px]:py-6">{children}</div>
       </main>
     </div>

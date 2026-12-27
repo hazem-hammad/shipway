@@ -196,7 +196,7 @@ function AddWorkerCard({
 
   return (
     <Card className="mb-5">
-      <CardHeader icon={<Plus size={20} strokeWidth={ICON_STROKE} />} title="Add worker" description="Runs as N systemd instances behind this project's env." />
+      <CardHeader title="Add worker" description="Runs as N systemd instances behind this project's env." />
       <form onSubmit={(event) => void handleSubmit(event)} className="mt-4 flex flex-col gap-4" noValidate>
         <Field label="Start from" hint={selectedPreset.description}>
           <Select value={presetId} onChange={(event) => applyPreset(event.target.value)} className="w-full max-w-[420px]">

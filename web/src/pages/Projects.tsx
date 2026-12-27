@@ -1,6 +1,6 @@
 /**
- * The Projects list (route `/projects`): every project in one table, with the folders as a strip of
- * filters above it. A folder is a filter like the others, so nothing is ever hidden inside one.
+ * The Projects list (route `/projects`): every project in one table, in the folder it belongs to.
+ * `?folder=<slug>` opens one folder as a page of its own, where projects are added to it.
  *
  * A real `<table>`: this page answers questions across projects (what is down, which deployed last,
  * which are not on main), and that means comparing values down a column. "State" is the runtime and
@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, ExternalLink, Folder as FolderIcon, FolderPlus, Plus, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, ExternalLink, Folder as FolderIcon, FolderInput, FolderPlus, Plus, Search } from 'lucide-react';
 import {
   ApiError,
   createFolder,
@@ -32,6 +32,7 @@ import {
   BranchLabel,
   Button,
   ButtonLink,
+  Checkbox,
   Chip,
   EmptyState,
   ICON_STROKE,
@@ -39,9 +40,7 @@ import {
   PageHeader,
   Select,
   Skeleton,
-  StatusDot,
   TableCard,
-  Tabs,
 } from '../components/ui';
 
 const PROJECT_TYPE_LABEL: Record<ProjectType, string> = {
@@ -61,15 +60,15 @@ const PROJECT_TYPE_LABEL: Record<ProjectType, string> = {
 
 /**
  * Which bucket a project falls in, by the outcome of its most recent deploy. Exhaustive on purpose:
- * every project lands in exactly one, so the tab counts add up to the total and nothing can be
- * invisible under every tab but All.
+ * every project lands in exactly one, so nothing can be invisible under every choice but
+ * "Any result".
  *
  * `canceled` shares 'idle' with never-deployed — both mean the last attempt left nothing new
  * standing. That is not the same as never-deployed (an earlier release may still be serving), but
  * `lastDeployment` is the only history this endpoint returns, so a finer split would be a guess
  * dressed as a fact.
  *
- * The ids are kept from when these tabs were called Live and Idle: they are in links people have.
+ * The ids are kept from when these were called Live and Idle: they are in links people have.
  */
 type StatusBucket = 'live' | 'building' | 'failed' | 'idle';
 type StatusFilter = StatusBucket | 'all';
@@ -98,8 +97,8 @@ const NO_FOLDER = '-';
 
 const DEFAULT_VIEW: View = { q: '', status: 'all', runtime: 'all', type: 'all', sort: 'deployed', dir: 'desc', folder: '' };
 
-const STATUS_TABS: { id: StatusFilter; label: string }[] = [
-  { id: 'all', label: 'All' },
+const STATUS_OPTIONS: { id: StatusFilter; label: string }[] = [
+  { id: 'all', label: 'Any result' },
   { id: 'live', label: 'Deployed' },
   { id: 'building', label: 'Deploying' },
   { id: 'failed', label: 'Failed' },
@@ -146,7 +145,6 @@ const COLUMNS: Column[] = [
   { id: 'deploy', label: 'Last deployment', sort: 'deployed', defaultDir: 'desc', showFrom: 'sm' },
   { id: 'branch', label: 'Branch', showFrom: 'lg' },
   { id: 'type', label: 'Type', sort: 'type', defaultDir: 'asc', showFrom: 'md' },
-  { id: 'folder', label: 'Folder', showFrom: 'lg' },
   { id: 'created', label: 'Created', sort: 'created', defaultDir: 'desc', showFrom: 'xl' },
   { id: 'actions', label: '', align: 'right' },
 ];
@@ -159,7 +157,7 @@ function columnVisibility(column: Column): string {
 }
 
 function isStatusFilter(value: string): value is StatusFilter {
-  return STATUS_TABS.some((tab) => tab.id === value);
+  return STATUS_OPTIONS.some((tab) => tab.id === value);
 }
 
 function isRuntimeFilter(value: string): value is RuntimeFilter {
@@ -312,6 +310,11 @@ export default function ProjectsPage() {
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmingFolderDelete, setConfirmingFolderDelete] = useState(false);
 
+  const [addingProjects, setAddingProjects] = useState(false);
+  /** The folder that was just made: it opens with the list to fill it from. */
+  const justCreated = useRef<string | null>(null);
+  const [closedFolders, setClosedFolders] = useState(readClosedFolders);
+
   const deletedSlug = new URLSearchParams(search).get('deleted');
   const view = parseView(search);
 
@@ -337,18 +340,12 @@ export default function ProjectsPage() {
     [scope, view.q, view.status, view.runtime, view.type, view.sort, view.dir],
   );
 
-  // Counts describe the whole scope, not the filtered one — a tab has to say how much is behind it,
-  // including the tab you are not currently standing on.
-  const counts = useMemo(() => {
-    const byBucket: Record<StatusBucket, number> = { live: 0, building: 0, failed: 0, idle: 0 };
-    for (const project of scope) byBucket[statusBucket(project)] += 1;
-    return { all: scope.length, ...byBucket };
-  }, [scope]);
-
   // A rename or a delete that was started belongs to the folder it was started in.
   useEffect(() => {
     setRenamingFolder(false);
     setConfirmingFolderDelete(false);
+    setAddingProjects(justCreated.current === view.folder && view.folder !== '');
+    justCreated.current = null;
   }, [view.folder]);
 
   function setView(next: Partial<View>): void {
@@ -427,8 +424,7 @@ export default function ProjectsPage() {
       await refreshFolders();
       setCreatingFolder(false);
       setNewFolderName('');
-      // Straight into the new folder: it is empty, and the next thing anyone wants is to put
-      // something in it.
+      justCreated.current = created.slug;
       setView({ folder: created.slug });
     } catch (err) {
       setFolderError(folderErrorMessage(err, 'Could not create the folder.'));
@@ -484,6 +480,55 @@ export default function ProjectsPage() {
     }
   }
 
+  async function handleAddProjects(folder: Folder, ids: number[]): Promise<void> {
+    setFolderError(null);
+    setFolderBusy(true);
+    try {
+      for (const id of ids) await patchProject(id, { folderId: folder.id });
+      setAddingProjects(false);
+    } catch (err) {
+      setFolderError(folderErrorMessage(err, `Could not add every project to ${folder.name}.`));
+    } finally {
+      // Also after a failure: some may have been moved by then.
+      await refreshFolders();
+      setFolderBusy(false);
+    }
+  }
+
+  function toggleFolder(key: string): void {
+    const next = closedFolders.includes(key) ? closedFolders.filter((item) => item !== key) : [...closedFolders, key];
+    setClosedFolders(next);
+    try {
+      localStorage.setItem(CLOSED_FOLDERS_KEY, JSON.stringify(next));
+    } catch {
+      // Storage unavailable: the choice still holds for this page load.
+    }
+  }
+
+  const folderHref = (folder: string): string => `/projects${viewToSearch({ ...view, folder }, null)}`;
+
+  /** The table's sections. Without folders, or inside one, it is one plain list. */
+  const groups =
+    view.folder !== '' || folders.length === 0
+      ? null
+      : [
+          ...folders.map((folder) => ({ key: folder.slug, name: folder.name, all: projects.filter((project) => project.folderId === folder.id), rows: visible.filter((project) => project.folderId === folder.id) })),
+          { key: NO_FOLDER, name: 'No folder', all: projects.filter((project) => project.folderId === null), rows: visible.filter((project) => project.folderId === null) },
+        ].filter((group) => (viewNarrows(view) || group.key === NO_FOLDER ? group.rows.length > 0 : true));
+
+  const row = (project: ProjectListItem) => (
+    <ProjectRow
+      key={project.id}
+      project={project}
+      showState={showState}
+      folders={folders}
+      folderBusy={folderBusy}
+      deploying={deployingId === project.id}
+      onDeploy={() => void handleDeploy(project)}
+      onMove={(folderId) => void handleMoveProject(project, folderId)}
+    />
+  );
+
   /** Clearing filters must not also close the folder — see `View.folder`. */
   function clearFilters(): void {
     setView({ ...DEFAULT_VIEW, folder: view.folder });
@@ -492,8 +537,9 @@ export default function ProjectsPage() {
   // The controls are only worth their space once there is something to narrow.
   const showControls = scope.length > 1 || viewNarrows(view);
 
+  // The side menu has this button too, so the page only needs it where the menu is folded away.
   const newProjectButton = (
-    <ButtonLink href="/projects/new" variant="primary">
+    <ButtonLink href="/projects/new" variant={activeFolder !== null && isAdmin ? 'outline' : 'primary'} className="min-[900px]:hidden">
       <Plus size={16} strokeWidth={2.25} aria-hidden />
       New project
     </ButtonLink>
@@ -501,27 +547,73 @@ export default function ProjectsPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Projects"
-        subtitle="Everything Shipway deploys from your repositories"
-        actions={
-          <>
-            {isAdmin && (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setNewFolderName('');
-                  setCreatingFolder(true);
-                }}
-              >
-                <FolderPlus size={16} strokeWidth={ICON_STROKE} aria-hidden />
-                New folder
-              </Button>
-            )}
-            {newProjectButton}
-          </>
-        }
-      />
+      {view.folder === '' || folderMissing ? (
+        <PageHeader
+          title="Projects"
+          subtitle={projects.length > 0 ? healthLine(projects) : undefined}
+          actions={
+            <>
+              {isAdmin && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setNewFolderName('');
+                    setCreatingFolder(true);
+                  }}
+                >
+                  <FolderPlus size={16} strokeWidth={ICON_STROKE} aria-hidden />
+                  New folder
+                </Button>
+              )}
+              {newProjectButton}
+            </>
+          }
+        />
+      ) : (
+        <>
+          <nav aria-label="Breadcrumb" className="mb-1.5 flex min-w-0 items-center gap-1 text-sm text-soft">
+            <Link href={folderHref('')} className="rounded hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+              Projects
+            </Link>
+            <ChevronRight size={14} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0" />
+            <span className="truncate" aria-current="page">
+              {activeFolder?.name ?? 'No folder'}
+            </span>
+          </nav>
+          {activeFolder !== null && isAdmin ? (
+            <FolderHeader
+              folder={activeFolder}
+              projects={scope}
+              busy={folderBusy}
+              renaming={renamingFolder}
+              renameDraft={renameDraft}
+              confirmingDelete={confirmingFolderDelete}
+              newProject={newProjectButton}
+              onAdd={() => {
+                setAddingProjects(true);
+              }}
+              onRenameStart={() => {
+                setRenameDraft(activeFolder.name);
+                setRenamingFolder(true);
+              }}
+              onRenameDraftChange={setRenameDraft}
+              onRenameCancel={() => {
+                setRenamingFolder(false);
+              }}
+              onRenameSubmit={() => void handleRenameFolder(activeFolder)}
+              onDeleteRequest={() => {
+                setConfirmingFolderDelete(true);
+              }}
+              onDeleteCancel={() => {
+                setConfirmingFolderDelete(false);
+              }}
+              onDeleteConfirm={() => void handleDeleteFolder(activeFolder)}
+            />
+          ) : (
+            <PageHeader title={activeFolder?.name ?? 'No folder'} subtitle={healthLine(scope)} actions={newProjectButton} />
+          )}
+        </>
+      )}
 
       {deletedSlug && (
         <p role="status" className="mb-4 flex items-center gap-2 text-sm text-ok">
@@ -543,7 +635,9 @@ export default function ProjectsPage() {
 
       {projectsQuery.isPending ? (
         <ProjectsTableShell>
-          <ProjectsSkeletonRows />
+          <tbody>
+            <ProjectsSkeletonRows />
+          </tbody>
         </ProjectsTableShell>
       ) : projectsQuery.isError ? (
         <p role="alert" className="text-sm text-danger">
@@ -581,37 +675,20 @@ export default function ProjectsPage() {
             />
           )}
 
-          {folders.length > 0 && <FolderStrip folders={folders} projects={projects} value={view.folder} hrefOf={(folder) => `/projects${viewToSearch({ ...view, folder }, null)}`} />}
-
-          {activeFolder !== null && isAdmin && (
-            <FolderBar
+          {addingProjects && activeFolder !== null && (
+            <AddProjects
               folder={activeFolder}
-              projectCount={scope.length}
+              folders={folders}
+              projects={projects.filter((project) => project.folderId !== activeFolder.id)}
               busy={folderBusy}
-              renaming={renamingFolder}
-              renameDraft={renameDraft}
-              confirmingDelete={confirmingFolderDelete}
-              onRenameStart={() => {
-                setRenameDraft(activeFolder.name);
-                setRenamingFolder(true);
+              onAdd={(ids) => void handleAddProjects(activeFolder, ids)}
+              onCancel={() => {
+                setAddingProjects(false);
               }}
-              onRenameDraftChange={setRenameDraft}
-              onRenameCancel={() => {
-                setRenamingFolder(false);
-              }}
-              onRenameSubmit={() => void handleRenameFolder(activeFolder)}
-              onDeleteRequest={() => {
-                setConfirmingFolderDelete(true);
-              }}
-              onDeleteCancel={() => {
-                setConfirmingFolderDelete(false);
-              }}
-              onDeleteConfirm={() => void handleDeleteFolder(activeFolder)}
             />
           )}
 
           {showControls && (
-            <>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="relative block min-w-0 flex-1 basis-full sm:max-w-sm sm:basis-0">
                   <Search
@@ -641,7 +718,7 @@ export default function ProjectsPage() {
                 </span>
 
                 {showState && (
-                  <div className="w-44 min-w-0 flex-1 sm:flex-none">
+                  <div className="w-36 min-w-0 flex-1 sm:flex-none">
                     <Select
                       aria-label="Filter by state"
                       value={view.runtime}
@@ -657,6 +734,21 @@ export default function ProjectsPage() {
                     </Select>
                   </div>
                 )}
+                <div className="w-36 min-w-0 flex-1 sm:flex-none">
+                  <Select
+                    aria-label="Filter by the last deployment"
+                    value={view.status}
+                    onChange={(event) => {
+                      setView({ status: event.target.value as StatusFilter });
+                    }}
+                  >
+                    {STATUS_OPTIONS.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
                 <div className="w-32 min-w-0 flex-1 sm:flex-none">
                   <Select
                     aria-label="Filter by type"
@@ -672,20 +764,8 @@ export default function ProjectsPage() {
                     ))}
                   </Select>
                 </div>
-              </div>
-
-              <div className="relative">
-                <Tabs
-                  label="Last deployment"
-                  tabs={STATUS_TABS.map((tab) => ({ id: tab.id, label: tab.label, count: counts[tab.id] }))}
-                  value={view.status}
-                  onChange={(id) => {
-                    setView({ status: id as StatusFilter });
-                  }}
-                />
-
                 {viewNarrows(view) && (
-                  <p role="status" className="mt-2 flex items-center gap-2 text-sm text-soft sm:absolute sm:top-0 sm:right-0 sm:mt-2.5">
+                  <p role="status" className="flex items-center gap-2 text-sm text-soft">
                     {visible.length} of {scope.length}
                     <button
                       type="button"
@@ -697,7 +777,6 @@ export default function ProjectsPage() {
                   </p>
                 )}
               </div>
-            </>
           )}
 
           {visible.length === 0 ? (
@@ -708,16 +787,22 @@ export default function ProjectsPage() {
                 action={{ label: 'Clear filters', onClick: clearFilters }}
               />
             ) : activeFolder !== null ? (
-              <EmptyState
-                title={`Nothing in ${activeFolder.name} yet`}
-                message="Choose this folder in the Folder column of the projects list to put a project here."
-                action={{
-                  label: 'All projects',
-                  onClick: () => {
-                    setView({ folder: '' });
-                  },
-                }}
-              />
+              addingProjects ? null : (
+                <EmptyState
+                  title={`Nothing in ${activeFolder.name} yet`}
+                  message="Put the projects of one product together here."
+                  action={
+                    isAdmin
+                      ? {
+                          label: 'Add projects',
+                          onClick: () => {
+                            setAddingProjects(true);
+                          },
+                        }
+                      : { label: 'All projects', href: '/projects' }
+                  }
+                />
+              )
             ) : (
               <EmptyState
                 title="Every project is in a folder"
@@ -726,18 +811,20 @@ export default function ProjectsPage() {
             )
           ) : (
             <ProjectsTableShell showState={showState} sort={view.sort} dir={view.dir} onSort={toggleSort}>
-              {visible.map((project) => (
-                <ProjectRow
-                  key={project.id}
-                  project={project}
-                  showState={showState}
-                  folders={folders}
-                  folderBusy={folderBusy}
-                  deploying={deployingId === project.id}
-                  onDeploy={() => void handleDeploy(project)}
-                  onMove={(folderId) => void handleMoveProject(project, folderId)}
-                />
-              ))}
+              {groups === null ? (
+                <tbody>{visible.map(row)}</tbody>
+              ) : (
+                groups.map((group) => {
+                  // A search shows what it found, also in a folder that was closed.
+                  const open = viewNarrows(view) || !closedFolders.includes(group.key);
+                  return (
+                    <tbody key={group.key} className="[&+tbody_th]:border-t">
+                      <FolderRow name={group.name} loose={group.key === NO_FOLDER} projects={group.all} href={folderHref(group.key)} open={open} onToggle={viewNarrows(view) ? null : () => toggleFolder(group.key)} />
+                      {open && group.rows.map(row)}
+                    </tbody>
+                  );
+                })
+              )}
             </ProjectsTableShell>
           )}
         </div>
@@ -813,7 +900,7 @@ function ProjectsTableShell({
             })}
           </tr>
         </thead>
-        <tbody>{children}</tbody>
+        {children}
       </table>
     </TableCard>
   );
@@ -881,33 +968,34 @@ function ProjectRow({
 
       <td className="hidden whitespace-nowrap text-soft md:table-cell">{PROJECT_TYPE_LABEL[project.type]}</td>
 
-      {/* Filing a project is a one-control job, so the cell is the control. */}
-      <td className="hidden lg:table-cell">
-        <div className="-ml-2 w-36">
-          <Select
-            aria-label={`Folder for ${project.name}`}
-            value={project.folderId === null ? '' : String(project.folderId)}
-            disabled={folderBusy}
-            onChange={(event) => {
-              const next = event.target.value;
-              onMove(next === '' ? null : Number(next));
-            }}
-            className="h-8! border-transparent! bg-transparent! px-2! pr-8! text-sm! hover:border-line-strong!"
-          >
-            <option value="">No folder</option>
-            {folders.map((folder) => (
-              <option key={folder.id} value={String(folder.id)}>
-                {folder.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </td>
-
       <td className="hidden whitespace-nowrap text-soft xl:table-cell">{formatRelativeTime(project.createdAt)}</td>
 
       <td>
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-1.5">
+          {folders.length > 0 && (
+            // The list itself is the browser's; only the icon that opens it is ours.
+            <span className="relative hidden h-8 w-8 place-items-center rounded-lg text-icon hover:bg-surface-3 hover:text-ink has-focus-visible:ring-2 has-focus-visible:ring-focus sm:grid">
+              <FolderInput size={16} strokeWidth={ICON_STROKE} aria-hidden />
+              <select
+                aria-label={`Folder for ${project.name}`}
+                title="Move to a folder"
+                value={project.folderId === null ? '' : String(project.folderId)}
+                disabled={folderBusy}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  onMove(next === '' ? null : Number(next));
+                }}
+                className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+              >
+                <option value="">No folder</option>
+                {folders.map((folder) => (
+                  <option key={folder.id} value={String(folder.id)}>
+                    {folder.name}
+                  </option>
+                ))}
+              </select>
+            </span>
+          )}
           <Button variant="outline" size="sm" loading={deploying} aria-label={`Deploy ${project.name}`} onClick={() => onDeploy()}>
             Deploy
           </Button>
@@ -924,51 +1012,127 @@ function ProjectRow({
 // opens one, so it is a link someone can send.
 // ---------------------------------------------------------------------------
 
-/** Every folder as a filter with its count. A red dot says a project in it is down or failed. */
-function FolderStrip({
+const CLOSED_FOLDERS_KEY = 'shipway.folders.closed';
+
+function readClosedFolders(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(CLOSED_FOLDERS_KEY) ?? '[]');
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function countOf(projects: ProjectListItem[]) {
+  const down = projects.filter((project) => isDown(project.runtime)).length;
+  const failed = projects.filter((project) => project.lastDeployment?.status === 'failed').length;
+  const deploying = projects.filter((project) => statusBucket(project) === 'building').length;
+  return { down, failed, deploying };
+}
+
+/** "31 projects, 2 down, 1 failed to deploy": how a list of projects is doing, in words. */
+function healthLine(projects: ProjectListItem[]): string {
+  const { down, failed, deploying } = countOf(projects);
+  return [
+    `${String(projects.length)} ${projects.length === 1 ? 'project' : 'projects'}`,
+    down > 0 && `${String(down)} down`,
+    failed > 0 && `${String(failed)} failed to deploy`,
+    deploying > 0 && `${String(deploying)} deploying`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+/** The head of one folder in the table: it opens and closes it, and its name leads to its own page. */
+function FolderRow({ name, loose, projects, href, open, onToggle }: { name: string; loose: boolean; projects: ProjectListItem[]; href: string; open: boolean; onToggle: (() => void) | null }) {
+  const { down, failed, deploying } = countOf(projects);
+  return (
+    <tr>
+      <th scope="rowgroup" colSpan={COLUMNS.length} className="border-line bg-surface-2 p-0 text-left font-normal">
+        <div className="flex min-h-11 items-center gap-1 pr-4 pl-2">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`${open ? 'Close' : 'Open'} ${name}`}
+            disabled={onToggle === null}
+            onClick={() => onToggle?.()}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-icon hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:invisible"
+          >
+            <ChevronRight size={16} strokeWidth={2} aria-hidden className={`transition-transform duration-150 ease-out ${open ? 'rotate-90' : ''}`} />
+          </button>
+          <Link href={href} className="flex min-w-0 items-center gap-2 rounded text-base font-semibold text-ink hover:text-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+            {!loose && <FolderIcon size={16} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0 text-icon" />}
+            <span className="truncate">{name}</span>
+          </Link>
+          <span className="ml-1.5 text-sm whitespace-nowrap text-soft">{projects.length === 0 ? 'Empty' : projects.length}</span>
+          <span className="ml-auto flex shrink-0 items-center gap-3 text-sm font-medium max-sm:gap-2 max-sm:text-xs">
+            {deploying > 0 && <span className="text-accent-text">{deploying} deploying</span>}
+            {failed > 0 && <span className="text-danger">{failed} failed</span>}
+            {down > 0 && <span className="text-danger">{down} down</span>}
+          </span>
+        </div>
+      </th>
+    </tr>
+  );
+}
+
+/** Picks the projects that go into the open folder, as many at once as it takes. */
+function AddProjects({
+  folder,
   folders,
   projects,
-  value,
-  hrefOf,
+  busy,
+  onAdd,
+  onCancel,
 }: {
+  folder: Folder;
   folders: Folder[];
   projects: ProjectListItem[];
-  value: string;
-  hrefOf: (folder: string) => string;
+  busy: boolean;
+  onAdd: (ids: number[]) => void;
+  onCancel: () => void;
 }) {
-  const loose = projects.filter((project) => project.folderId === null);
-  const items = [
-    { key: '', label: 'All projects', rows: projects, folder: false },
-    ...folders.map((folder) => ({ key: folder.slug, label: folder.name, rows: projects.filter((project) => project.folderId === folder.id), folder: true })),
-    ...(loose.length > 0 ? [{ key: NO_FOLDER, label: 'No folder', rows: loose, folder: false }] : []),
-  ];
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<number[]>([]);
+  const needle = query.trim().toLowerCase();
+  // Those in no folder first: they are the ones waiting for one.
+  const rows = projects
+    .filter((project) => needle === '' || searchHaystack(project).includes(needle))
+    .sort((a, b) => Number(a.folderId !== null) - Number(b.folderId !== null) || a.name.localeCompare(b.name));
 
   return (
-    <nav aria-label="Folders" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-      {items.map(({ key, label, rows, folder }) => {
-        const active = key === value;
-        const trouble = folder && rows.some((project) => isDown(project.runtime) || project.lastDeployment?.status === 'failed');
-        return (
-          <Link
-            key={key}
-            href={hrefOf(key)}
-            aria-current={active ? 'true' : undefined}
-            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-sm font-medium whitespace-nowrap transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-              active ? 'border-primary bg-accent-soft text-accent-text' : 'border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-2'
-            }`}
-          >
-            {folder && <FolderIcon size={14} strokeWidth={ICON_STROKE} aria-hidden className={active ? '' : 'text-icon'} />}
-            {label}
-            <span className={`tabular-nums ${active ? '' : 'text-soft'}`}>{rows.length}</span>
-            {trouble && (
-              <span title="A project here is down, or its last deployment failed" className="inline-flex">
-                <StatusDot status="danger" label="needs attention" />
-              </span>
-            )}
-          </Link>
-        );
-      })}
-    </nav>
+    <section
+      aria-label={`Add projects to ${folder.name}`}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onCancel();
+      }}
+      className="overflow-hidden rounded-2xl border border-line bg-surface-2"
+    >
+      <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+        <h2 className="mr-auto text-xl font-semibold text-ink">Add projects to {folder.name}</h2>
+        <Input type="search" autoFocus value={query} placeholder="Find a project" aria-label="Find a project" onChange={(event) => setQuery(event.target.value)} className="sm:max-w-60" />
+      </div>
+      {rows.length === 0 ? (
+        <p className="border-t border-line bg-surface px-4 py-6 text-sm text-soft">{projects.length === 0 ? 'Every project is already in this folder.' : 'No project matches that.'}</p>
+      ) : (
+        <ul className="grid max-h-80 grid-cols-1 gap-x-4 overflow-y-auto border-y border-line bg-surface px-2 py-2 sm:grid-cols-2 min-[1200px]:grid-cols-3">
+          {rows.map((project) => (
+            <li key={project.id} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-2">
+              <Checkbox checked={picked.includes(project.id)} onChange={(on) => setPicked(on ? [...picked, project.id] : picked.filter((id) => id !== project.id))} label={project.name} className="min-w-0 flex-1" />
+              {project.folderId !== null && <span className="max-w-28 shrink-0 truncate text-xs text-soft">in {folders.find((item) => item.id === project.folderId)?.name}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center gap-2 px-4 py-3">
+        <Button loading={busy} disabled={picked.length === 0} onClick={() => onAdd(picked)}>
+          {picked.length === 0 ? 'Add projects' : `Add ${String(picked.length)} ${picked.length === 1 ? 'project' : 'projects'}`}
+        </Button>
+        <Button variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -1026,16 +1190,18 @@ function NewFolderForm({
 }
 
 /**
- * Renaming and deleting the open folder. Deleting is a two-click confirm rather than a typed one: a
+ * The head of an open folder: its name, how it is doing, and what can be done with it. Deleting is a two-click confirm rather than a typed one: a
  * folder holds no data of its own and its projects survive it.
  */
-function FolderBar({
+function FolderHeader({
   folder,
-  projectCount,
+  projects,
   busy,
   renaming,
   renameDraft,
   confirmingDelete,
+  newProject,
+  onAdd,
   onRenameStart,
   onRenameDraftChange,
   onRenameCancel,
@@ -1045,11 +1211,13 @@ function FolderBar({
   onDeleteConfirm,
 }: {
   folder: Folder;
-  projectCount: number;
+  projects: ProjectListItem[];
   busy: boolean;
   renaming: boolean;
   renameDraft: string;
   confirmingDelete: boolean;
+  newProject: ReactNode;
+  onAdd: () => void;
   onRenameStart: () => void;
   onRenameDraftChange: (value: string) => void;
   onRenameCancel: () => void;
@@ -1058,6 +1226,7 @@ function FolderBar({
   onDeleteCancel: () => void;
   onDeleteConfirm: () => void;
 }) {
+  const projectCount = projects.length;
   if (renaming) {
     return (
       <form
@@ -1065,7 +1234,7 @@ function FolderBar({
           event.preventDefault();
           onRenameSubmit();
         }}
-        className="flex flex-wrap items-center gap-2"
+        className="mb-5 flex flex-wrap items-center gap-2"
       >
         <Input
           autoFocus
@@ -1095,12 +1264,30 @@ function FolderBar({
   }
 
   return (
-    <div className="flex min-h-8 flex-wrap items-center gap-2">
-      <h2 className="mr-1 text-xl font-semibold text-ink">{folder.name}</h2>
-      {confirmingDelete ? (
-        <>
-          <p role="status" className="text-sm text-soft">
-            Delete this folder? {projectCount === 0 ? 'It is empty.' : `Its ${projectCount === 1 ? 'project stays' : `${String(projectCount)} projects stay`}, in no folder.`}
+    <>
+      <PageHeader
+        title={folder.name}
+        subtitle={projectCount === 0 ? 'Empty' : healthLine(projects)}
+        actions={
+          <>
+            <Button variant="outline" onClick={onDeleteRequest}>
+              Delete folder
+            </Button>
+            <Button variant="outline" onClick={onRenameStart}>
+              Rename
+            </Button>
+            {newProject}
+            <Button onClick={onAdd}>
+              <Plus size={16} strokeWidth={2.25} aria-hidden />
+              Add projects
+            </Button>
+          </>
+        }
+      />
+      {confirmingDelete && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-3">
+          <p role="status" className="mr-auto text-sm text-ink">
+            Delete {folder.name}? {projectCount === 0 ? 'It is empty.' : `Its ${projectCount === 1 ? 'project stays' : `${String(projectCount)} projects stay`}, in no folder.`}
           </p>
           <Button variant="danger" size="sm" loading={busy} onClick={onDeleteConfirm}>
             Delete folder
@@ -1108,18 +1295,9 @@ function FolderBar({
           <Button variant="outline" size="sm" onClick={onDeleteCancel}>
             Cancel
           </Button>
-        </>
-      ) : (
-        <>
-          <Button variant="outline" size="sm" onClick={onRenameStart}>
-            Rename
-          </Button>
-          <Button variant="outline" size="sm" onClick={onDeleteRequest}>
-            Delete
-          </Button>
-        </>
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -1146,7 +1324,7 @@ function ProjectsSkeletonRows() {
             <Skeleton className="h-4 w-40" />
             <Skeleton className="mt-1.5 h-3 w-28" />
           </td>
-          {['sm:table-cell', 'lg:table-cell', 'md:table-cell', 'lg:table-cell', 'xl:table-cell'].map((visibility, index) => (
+          {['sm:table-cell', 'lg:table-cell', 'md:table-cell', 'xl:table-cell'].map((visibility, index) => (
             <td key={index} className={`hidden ${visibility}`}>
               <Skeleton className="h-4 w-20" />
             </td>

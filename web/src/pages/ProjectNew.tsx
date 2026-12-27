@@ -12,26 +12,21 @@ import { Link, useLocation } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
-  Braces,
-  ChevronDown,
+    ChevronDown,
   Database,
   GitBranch,
   Globe,
-  HeartPulse,
-  Check,
+    Check,
   Link2,
   LoaderCircle,
   Lock,
-  Mail,
-  Minus,
+    Minus,
   PlayCircle,
   Rocket,
   Search,
-  Tag,
-  Terminal,
+    Terminal,
   Upload,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   ApiError,
@@ -1104,7 +1099,7 @@ export default function ProjectNewPage() {
   if (step === 'source') {
     return (
       <div>
-        <PageHeader title="New Project" subtitle="Import a repository or paste a URL" />
+        <PageHeader title="New project" subtitle="Import a repository or paste a URL" />
         <SourceStep tab={sourceTab} onTabChange={setSourceTab} onSelect={selectSource} />
       </div>
     );
@@ -1341,124 +1336,66 @@ function GithubSourceTab({ onSelect }: { onSelect: (source: Source) => void }) {
   }, [repos, search, filter]);
 
   return (
-    <PageWithRail
-      rail={
+    <Card>
+      {statusQuery.isPending ? (
+        <Skeleton className="h-32 w-full" />
+      ) : !installed ? (
+        <NotInstalledNotice configured={statusQuery.data?.configured ?? false} />
+      ) : (
         <>
-          <Card>
-            <CardHeader
-              icon={<GitBranch size={20} strokeWidth={ICON_STROKE} />}
-              title="Shipway GitHub App"
-              description={statusQuery.data ? undefined : 'Checking connection…'}
-              action={
-                statusQuery.data ? (
-                  installed ? (
-                    <Badge tone="ok">Connected</Badge>
-                  ) : (
-                    <Badge>Not connected</Badge>
-                  )
-                ) : undefined
-              }
+          <div className="flex flex-col gap-3 min-[640px]:flex-row min-[640px]:items-center">
+            <span className="relative block flex-1">
+              <Search size={16} strokeWidth={ICON_STROKE} aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-icon" />
+              <Input
+                type="search"
+                placeholder="Search repositories"
+                aria-label="Search repositories"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="pl-10"
+              />
+            </span>
+            <Tabs
+              tabs={[
+                { id: 'all', label: 'All', count: total },
+                { id: 'public', label: 'Public', count: publicCount },
+                { id: 'private', label: 'Private', count: privateCount },
+              ]}
+              value={filter}
+              onChange={(id) => setFilter(id as typeof filter)}
             />
-            {statusQuery.data && !installed && (
-              <Link href="/settings/github" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-link hover:underline">
-                Connect GitHub →
-              </Link>
+          </div>
+
+          <div className="mt-4">
+            {reposQuery.isPending ? (
+              <div className="flex flex-col gap-2">
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
+              </div>
+            ) : reposQuery.isError ? (
+              <p role="alert" className="text-sm text-danger">
+                Could not load repositories.
+              </p>
+            ) : filtered.length === 0 ? (
+              <p className="py-8 text-center text-sm text-soft">No repositories match.</p>
+            ) : (
+              <div className="divide-y divide-line">
+                {filtered.map((repo) => (
+                  <RepoRow key={repo.fullName} repo={repo} onSelect={() => onSelect({ kind: 'github', repo: repo.fullName, branch: repo.defaultBranch })} />
+                ))}
+              </div>
             )}
-          </Card>
-
-          <Card>
-            <CardHeader title="Overview" description={`${String(total)} ${total === 1 ? 'repository' : 'repositories'}`} />
-            <div className="mt-4 flex flex-col gap-0.5">
-              <OverviewRow label="Total" value={total} />
-              <OverviewRow label="Public" value={publicCount} />
-              <OverviewRow label="Private" value={privateCount} />
-            </div>
-          </Card>
-
-          <div className="rounded-2xl border border-line bg-surface-2 p-5">
-            <IconChip>
-              <Zap size={18} strokeWidth={ICON_STROKE} />
-            </IconChip>
-            <p className="mt-3 text-sm text-ink">
-              Select any repository to deploy it instantly. Configure automatic deployments on every push.
-            </p>
           </div>
         </>
-      }
-    >
-      <Card>
-        {statusQuery.isPending ? (
-          <Skeleton className="h-32 w-full" />
-        ) : !installed ? (
-          <NotInstalledNotice configured={statusQuery.data?.configured ?? false} />
-        ) : (
-          <>
-            <div className="flex flex-col gap-3 min-[640px]:flex-row min-[640px]:items-center">
-              <span className="relative block flex-1">
-                <Search size={16} strokeWidth={ICON_STROKE} aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-icon" />
-                <Input
-                  type="search"
-                  placeholder="Search repositories"
-                  aria-label="Search repositories"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  className="pl-10"
-                />
-              </span>
-              <Tabs
-                tabs={[
-                  { id: 'all', label: 'All', count: total },
-                  { id: 'public', label: 'Public', count: publicCount },
-                  { id: 'private', label: 'Private', count: privateCount },
-                ]}
-                value={filter}
-                onChange={(id) => setFilter(id as typeof filter)}
-              />
-            </div>
-
-            <div className="mt-4">
-              {reposQuery.isPending ? (
-                <div className="flex flex-col gap-2">
-                  <Skeleton className="h-14 w-full" />
-                  <Skeleton className="h-14 w-full" />
-                  <Skeleton className="h-14 w-full" />
-                </div>
-              ) : reposQuery.isError ? (
-                <p role="alert" className="text-sm text-danger">
-                  Could not load repositories.
-                </p>
-              ) : filtered.length === 0 ? (
-                <p className="py-8 text-center text-sm text-soft">No repositories match.</p>
-              ) : (
-                <div className="divide-y divide-line">
-                  {filtered.map((repo) => (
-                    <RepoRow key={repo.fullName} repo={repo} onSelect={() => onSelect({ kind: 'github', repo: repo.fullName, branch: repo.defaultBranch })} />
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
-        )}
-      </Card>
-    </PageWithRail>
-  );
-}
-
-function OverviewRow({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="flex items-center justify-between px-1 py-1.5">
-      <span className="text-sm text-soft">{label}</span>
-      <span className="text-base font-semibold text-ink">{value}</span>
-    </div>
+      )}
+    </Card>
   );
 }
 
 function NotInstalledNotice({ configured }: { configured: boolean }) {
   return (
-    <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-line bg-surface-2 px-5 py-6">
-      <IconChip>
-        <GitBranch size={20} strokeWidth={ICON_STROKE} />
-      </IconChip>
+    <div className="flex flex-col items-start gap-4 py-2">
       <div>
         <p className="text-base font-semibold text-ink">GitHub isn't connected yet</p>
         <p className="mt-1 text-sm text-soft">
@@ -1467,7 +1404,7 @@ function NotInstalledNotice({ configured }: { configured: boolean }) {
             : 'Connect the Shipway GitHub App to browse and deploy your repositories.'}
         </p>
       </div>
-      <ButtonLink href="/settings/github" variant="secondary">
+      <ButtonLink href="/settings/github" variant="primary">
         Connect GitHub
       </ButtonLink>
     </div>
@@ -1508,7 +1445,7 @@ function GitUrlSourceTab({ onSelect }: { onSelect: (source: Source) => void }) {
 
   return (
     <Card className="max-w-[640px]">
-      <CardHeader icon={<Link2 size={20} strokeWidth={ICON_STROKE} />} title="Paste a git URL" description="Any public repository, or a private one with a token embedded." />
+      <CardHeader title="Paste a git URL" description="Any public repository, or a private one with a token embedded." />
       <form onSubmit={handleContinue} className="mt-5 flex flex-col gap-4" noValidate>
         <Field label="Repository URL" hint="Public repos, or embed a token for private ones." error={error}>
           <Input
@@ -1703,7 +1640,7 @@ function EnvVarsCard({
 
   return (
     <Card>
-      <CardHeader icon={<Braces size={20} strokeWidth={ICON_STROKE} />} title="Environment variables" description={description} />
+      <CardHeader title="Environment variables" description={description} />
 
       <div className="mt-4 flex flex-col gap-3">
         {isPhp && servicesPending ? (
@@ -1953,7 +1890,6 @@ function MailCard({
   return (
     <Card>
       <CardHeader
-        icon={<Mail size={20} strokeWidth={ICON_STROKE} />}
         title="Email"
         description="How this project sends mail. Shipway writes the matching MAIL_* into the env below and keeps them in step with this choice."
       />
@@ -2133,7 +2069,6 @@ function DatabaseCard({
   return (
     <Card>
       <CardHeader
-        icon={<Database size={20} strokeWidth={ICON_STROKE} />}
         title="Database"
         description="Pick a connection, then create a database on it or use one that's already there. Its credentials go into the env below as DB_*."
       />
@@ -2359,7 +2294,7 @@ function DbModeOption({
 function HealthCheckCard({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <Card>
-      <CardHeader icon={<HeartPulse size={20} strokeWidth={ICON_STROKE} />} title="Health checks" description="Checked after each deploy before the release goes live." />
+      <CardHeader title="Health checks" description="Checked after each deploy before the release goes live." />
       <div className="mt-4">
         <Field label="Path" hint={value.trim() === '' ? 'Off. The deploy finishes as soon as the app starts.' : undefined}>
           <Input mono placeholder="/up" value={value} onChange={(event) => onChange(event.target.value)} />
@@ -2398,7 +2333,7 @@ function ProjectNameCard({
 }) {
   return (
     <Card>
-      <CardHeader icon={<Tag size={20} strokeWidth={ICON_STROKE} />} title="Project name" description="Used for the subdomain and process names." />
+      <CardHeader title="Project name" description="Used for the subdomain and process names." />
       <div className="mt-4 flex flex-col gap-4">
         <Field label="Name">
           <Input required value={name} onChange={(event) => onNameChange(event.target.value)} />
@@ -2498,7 +2433,7 @@ function ConfigureRail({
   return (
     <>
       <Card>
-        <CardHeader icon={source?.kind === 'url' ? <Link2 size={20} strokeWidth={ICON_STROKE} /> : <GitBranch size={20} strokeWidth={ICON_STROKE} />} title="Source" description={source ? sourceLabel(source) : undefined} />
+        <CardHeader title="Source" description={source ? sourceLabel(source) : undefined} />
         <div className="mt-4">
           {source?.kind === 'github' ? (
             <GithubBranchField repo={source.repo} branch={source.branch} onChange={onBranchChange} />
@@ -2526,7 +2461,7 @@ function ConfigureRail({
       />
 
       <Card>
-        <CardHeader icon={<Rocket size={20} strokeWidth={ICON_STROKE} />} title="Deploy summary" description="What Deploy will create" />
+        <CardHeader title="Deploy summary" description="What Deploy will create" />
         <div className="mt-4 flex flex-col">
           <SummaryRow icon={<Globe size={15} strokeWidth={ICON_STROKE} />} label="Domain" value={domain} mono />
           <SummaryRow
@@ -2676,7 +2611,7 @@ function DomainCard({
   return (
     <div ref={domainCardRef}>
       <Card>
-        <CardHeader icon={<Globe size={20} strokeWidth={ICON_STROKE} />} title="Domain" description="Where this project will be reachable" />
+        <CardHeader title="Domain" description="Where this project will be reachable" />
 
         <div className="mt-4 flex flex-col gap-3">
           {/* The URL itself, given the weight the card's title promises — it is the one thing on

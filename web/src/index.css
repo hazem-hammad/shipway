@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-@import '@fontsource-variable/hanken-grotesk';
+@import '@fontsource-variable/instrument-sans/wdth.css';
 @import '@fontsource/ibm-plex-mono/400.css';
 @import '@fontsource/ibm-plex-mono/500.css';
 
@@ -8,8 +8,8 @@
  * Shipway v3 design tokens (DESIGN.md explains them).
  *
  * Plain custom properties on :root with a `.dark` override block, mapped into Tailwind through
- * `@theme inline`, so every utility flips with the `dark` class on <html>. The values are the Ops
- * board's, so the two tools read as one family.
+ * `@theme inline`, so every utility flips with the `dark` class on <html>. The indigo is the one in
+ * Shipway's own mark; the look is its own and not the Ops board's.
  *
  *   page background    bg-page                      secondary text      text-soft
  *   cards, tables      bg-surface                   labels, placeholder text-faint
@@ -18,83 +18,90 @@
  *   hairlines          border-line                  solid buttons       bg-primary text-primary-fg
  *   control borders    border-line-strong           focus               ring-focus
  *   semantic text      text-ok / -warn / -danger    semantic fills      bg-ok-tint / -warn-tint / -danger-tint
- *   side menu          bg-side, text-side-ink(-2/-3), border-side-line, bg-side-hover, bg-side-on
+ *   side menu          text-side-ink(-2/-3), border-side-line, bg-side-hover, bg-side-on
+ *   sign-in panel      bg-brand                     release bars        bg-bar-ok
  *
- *   type (px)          2xs 11 · xs 12 · sm 13 · base 14 · lg 14 · xl 15 · 2xl 18 · 3xl 22
+ *   type (px)          2xs 11 · xs 12 · sm 13 · base 14 · lg 14 · xl 15 · 2xl 18 · 3xl 26
  */
 
 :root {
-  --bg: #f8f8f9;
+  --bg: #f1f2f8;
   --surface: #ffffff;
-  --surface-2: #f4f5f7;
-  --surface-3: #ebedf1;
-  --border: #e2e4e9;
-  --border-strong: #c9cdd6;
-  --text: #1e2024;
-  --text-soft: #505764;
-  --text-faint: #636a77;
-  --icon: #636a77;
-  --primary: #1868db;
-  --primary-hover: #1558bc;
+  --surface-2: #f6f6fb;
+  --surface-3: #eaebf4;
+  --border: #e3e4ee;
+  --border-strong: #c8cad9;
+  --text: #191a2c;
+  --text-soft: #52556b;
+  --text-faint: #666980;
+  --icon: #666980;
+  --primary: #3d3bf3;
+  --primary-hover: #2b29cf;
   --primary-fg: #ffffff;
-  --accent-soft: #e9f2fe;
-  --accent-text: #1558bc;
-  --ok: #187a4f;
+  --accent-soft: #ecebff;
+  --accent-text: #322fd6;
+  --ok: #14764b;
   --warn: #855a08;
-  --danger: #bf2f24;
+  --danger: #c02a35;
   --ok-tint: #dcf5e8;
-  --ok-tint-fg: #187a4f;
+  --ok-tint-fg: #14764b;
   --warn-tint: #fdf1d3;
-  --danger-tint: #fdeae8;
-  --dot-ok: #22a06b;
+  --danger-tint: #fdeaec;
+  --dot-ok: #1fa56c;
   --dot-warn: #d9921a;
-  --dot-danger: #d8392c;
-  --dot-idle: #c9cdd6;
-  --link: #1558bc;
-  --focus: rgb(24 104 219 / 0.55);
-  --side: #1558bc;
-  --side-2: #175fca;
-  --side-ink: #ffffff;
-  --side-ink-2: #e3edff;
-  --side-ink-3: #d3e2fd;
-  --side-line: rgb(255 255 255 / 0.18);
-  --side-hover: rgb(255 255 255 / 0.1);
-  --side-on: rgb(255 255 255 / 0.19);
+  --dot-danger: #dc3545;
+  --dot-idle: #c3c5d4;
+  --bar-ok: #8fd6b3;
+  --link: #322fd6;
+  --focus: rgb(61 59 243 / 0.5);
+  --brand: #3d3bf3;
+  --brand-tint: #b3b2ff;
+  --side-ink: #191a2c;
+  --side-ink-2: #474a60;
+  --side-ink-3: #666980;
+  --side-line: #dfe0ec;
+  --side-hover: #e6e7f2;
+  --side-on: #ffffff;
 }
 
 .dark {
-  --bg: #111214;
-  --surface: #18191c;
-  --surface-2: #202225;
-  --surface-3: #2a2d31;
-  --border: #2e3136;
-  --border-strong: #454a52;
-  --text: #e8e9ec;
-  --text-soft: #b4b9c3;
-  --text-faint: #a0a5b0;
-  --icon: #a0a5b0;
-  --primary: #669df1;
-  --primary-hover: #85b1f5;
-  --primary-fg: #111b2c;
-  --accent-soft: #1c2b42;
-  --accent-text: #9cc1fa;
+  --bg: #0e0f17;
+  --surface: #15161f;
+  --surface-2: #1c1d29;
+  --surface-3: #272937;
+  --border: #292b3a;
+  --border-strong: #444760;
+  --text: #ebebf4;
+  --text-soft: #b3b5c8;
+  --text-faint: #9a9db3;
+  --icon: #9a9db3;
+  --primary: #8b89ff;
+  --primary-hover: #a4a2ff;
+  --primary-fg: #100f2e;
+  --accent-soft: #26254f;
+  --accent-text: #b5b4ff;
   --ok: #4bce97;
   --warn: #e6bb55;
-  --danger: #f58a80;
+  --danger: #f98c93;
   --ok-tint: #16342a;
   --ok-tint-fg: #4bce97;
   --warn-tint: #3a2e12;
-  --danger-tint: #43211e;
+  --danger-tint: #45202a;
   --dot-ok: #4bce97;
   --dot-warn: #e6bb55;
-  --dot-danger: #f58a80;
-  --dot-idle: #5b616b;
-  --link: #8db6f6;
-  --focus: rgb(133 177 245 / 0.6);
-  --side: #124a9f;
-  --side-2: #1452b0;
-  --side-ink-2: #dbe7fc;
-  --side-ink-3: #c5d8f8;
+  --dot-danger: #f4707a;
+  --dot-idle: #5a5d75;
+  --bar-ok: #2f8a65;
+  --link: #a9a7ff;
+  --focus: rgb(164 162 255 / 0.6);
+  --brand: #3230cf;
+  --brand-tint: #a3a1f5;
+  --side-ink: #ebebf4;
+  --side-ink-2: #b3b5c8;
+  --side-ink-3: #9a9db3;
+  --side-line: #242635;
+  --side-hover: #1a1b27;
+  --side-on: #262838;
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -128,7 +135,9 @@
   --color-ok-tint-fg: var(--ok-tint-fg);
   --color-warn-tint: var(--warn-tint);
   --color-danger-tint: var(--danger-tint);
-  --color-side: var(--side);
+  --color-brand: var(--brand);
+  --color-brand-tint: var(--brand-tint);
+  --color-bar-ok: var(--bar-ok);
   --color-side-ink: var(--side-ink);
   --color-side-ink-2: var(--side-ink-2);
   --color-side-ink-3: var(--side-ink-3);
@@ -147,7 +156,7 @@
   --color-term-err: #f87171;
 
   /* ---- type ---- */
-  --font-sans: 'Hanken Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --text-2xs: 0.6875rem; /* 11px section labels */
@@ -157,13 +166,15 @@
   --text-lg: 0.875rem; /*   14px page subtitle, explainers */
   --text-xl: 0.9375rem; /*  15px card title */
   --text-2xl: 1.125rem; /*  18px empty-state headline */
-  --text-3xl: 1.375rem; /*  22px page title */
+  --text-3xl: 1.625rem; /*  26px page title */
+  --text-3xl--line-height: 1.2;
+  --text-3xl--letter-spacing: -0.02em;
 
-  /* ---- corners: small and the same everywhere ---- */
-  --radius-md: 4px;
-  --radius-lg: 5px;
-  --radius-xl: 6px;
-  --radius-2xl: 8px;
+  /* ---- corners: small on small things, round on big ones ---- */
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 9px;
+  --radius-2xl: 14px;
 }
 
 @layer base {
@@ -175,12 +186,6 @@
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
   }
-}
-
-/* The blue side menu, and the phone's top bar. */
-@utility side-surface {
-  background-image: linear-gradient(to bottom, var(--side), var(--side-2));
-  color: var(--side-ink);
 }
 
 @utility section-label {
@@ -246,6 +251,38 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dot-pulse {
+    animation: none;
+  }
+}
+
+/*
+ * The release line, Shipway's own mark set in motion: what is being shipped runs along it to the
+ * right. It only moves while something really is under way (a deployment, or signing in).
+ */
+@keyframes lane {
+  to {
+    stroke-dashoffset: var(--lane-loop);
+  }
+}
+
+.lane-run {
+  animation: lane var(--lane-time, 1.4s) linear infinite;
+}
+
+/* Once, when the sign-in page opens. */
+@keyframes lane-in {
+  from {
+    transform: translateX(-90px);
+  }
+}
+
+.lane-in {
+  animation: lane-in 1.1s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lane-run,
+  .lane-in {
     animation: none;
   }
 }

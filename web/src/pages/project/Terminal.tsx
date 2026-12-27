@@ -112,7 +112,6 @@ function Console({ projectId }: { projectId: number }) {
   return (
     <Card>
       <CardHeader
-        icon={<SquareTerminal size={20} strokeWidth={ICON_STROKE} />}
         title="Terminal"
         description="Runs one command at a time in the live release, as the app user. Every command is kept in the audit log."
         action={

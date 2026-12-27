@@ -7,8 +7,7 @@
  */
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Cpu, Server, SquareTerminal } from 'lucide-react';
-import { Card, CardHeader, ICON_STROKE, Skeleton, StatusDot, Toggle, type StatusDotStatus } from '../../components/ui';
+import { Card, CardHeader, Skeleton, StatusDot, Toggle, type StatusDotStatus } from '../../components/ui';
 import { useIsAdmin, useServerStats, useSettings } from '../../hooks';
 import { putSettings, type ServerStats } from '../../api';
 import { errorMessage } from '../project/form';
@@ -34,7 +33,7 @@ export default function InstanceSection() {
   return (
     <div className="flex flex-col gap-4">
       <Card>
-        <CardHeader icon={<Cpu size={20} strokeWidth={ICON_STROKE} />} title="Resources" description="Live host usage, refreshed every 10 seconds." />
+        <CardHeader title="Resources" description="Live host usage, refreshed every 10 seconds." />
         <div className="mt-5">
           {statsQuery.isPending ? (
             <div className="flex flex-col gap-4">
@@ -53,7 +52,7 @@ export default function InstanceSection() {
       </Card>
 
       <Card>
-        <CardHeader icon={<Server size={20} strokeWidth={ICON_STROKE} />} title="Services" description="Systemd units Shipway depends on." />
+        <CardHeader title="Services" description="Systemd units Shipway depends on." />
         <div className="mt-5">
           {statsQuery.isPending ? (
             <div className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
@@ -109,7 +108,6 @@ function TerminalCard() {
   return (
     <Card>
       <CardHeader
-        icon={<SquareTerminal size={20} strokeWidth={ICON_STROKE} />}
         title="Terminal"
         description="Lets admins run commands in a project from its Logs tab. Commands run as the app user, see that project only, and are kept in the audit log."
         action={

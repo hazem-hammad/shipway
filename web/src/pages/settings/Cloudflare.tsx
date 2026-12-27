@@ -7,10 +7,9 @@
  */
 import { type FormEvent, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Cloud } from 'lucide-react';
 import { ApiError, putSettings, verifyCloudflare, type CloudflareVerifyResult, type Settings, type SettingsUpdate } from '../../api';
 import { useIsAdmin, useSettings } from '../../hooks';
-import { Badge, Button, Card, CardHeader, Field, ICON_STROKE, Input, ReadOnlyNotice, Skeleton } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, Field, Input, ReadOnlyNotice, Skeleton } from '../../components/ui';
 
 export default function CloudflareSection() {
   const settingsQuery = useSettings();
@@ -18,7 +17,6 @@ export default function CloudflareSection() {
   return (
     <Card>
       <CardHeader
-        icon={<Cloud size={20} strokeWidth={ICON_STROKE} />}
         title="Cloudflare"
         description="Lets Shipway create DNS records for project subdomains."
       />

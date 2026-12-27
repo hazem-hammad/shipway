@@ -5,10 +5,9 @@
  */
 import { type FormEvent, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Settings as SettingsIcon } from 'lucide-react';
 import { ApiError, putSettings, type Settings } from '../../api';
 import { useIsAdmin, useSettings } from '../../hooks';
-import { Button, Card, CardHeader, Field, ICON_STROKE, Input, ReadOnlyNotice, Skeleton } from '../../components/ui';
+import { Button, Card, CardHeader, Field, Input, ReadOnlyNotice, Skeleton } from '../../components/ui';
 
 export default function GeneralSection() {
   const settingsQuery = useSettings();
@@ -16,7 +15,6 @@ export default function GeneralSection() {
   return (
     <Card>
       <CardHeader
-        icon={<SettingsIcon size={20} strokeWidth={ICON_STROKE} />}
         title="General"
         description="Domain and network configuration for this server."
       />

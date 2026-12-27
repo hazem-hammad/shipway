@@ -4,7 +4,7 @@
  */
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Globe, Plus } from 'lucide-react';
+import { ExternalLink, Plus } from 'lucide-react';
 import {
   addProjectDomain,
   changeBuiltInDomain,
@@ -99,7 +99,6 @@ function AddressesCard({ project, data, onChanged }: { project: Project; data: P
   return (
     <Card>
       <CardHeader
-        icon={<Globe size={20} strokeWidth={ICON_STROKE} />}
         title="Addresses"
         description="Where this project can be opened. The main one is used for links and in the environment variables."
       />
@@ -416,7 +415,6 @@ function BuiltInCard({ project, onSaved }: { project: Project; onSaved: () => vo
   return (
     <Card>
       <CardHeader
-        icon={<Globe size={20} strokeWidth={ICON_STROKE} />}
         title="Built-in address"
         description="Every project has one. Changing it moves the DNS record and the nginx config."
       />

@@ -2,7 +2,7 @@
 import { type FormEvent, useState } from 'react';
 import { Link } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, GitPullRequest, KeyRound, Trash2 } from 'lucide-react';
+import { ExternalLink, GitPullRequest, Trash2 } from 'lucide-react';
 import { putPreviewEnv, putProjectPreviews, removePreview, type ProjectPreview, type ProjectPreviews } from '../../api';
 import { useIsAdmin, usePreviewEnv, useProjectPreviews } from '../../hooks';
 import { EnvDraftEditor, useEnvDraft } from '../../components/EnvDraft';
@@ -70,7 +70,6 @@ function SettingsCard({ projectId, data }: { projectId: number; data: ProjectPre
   return (
     <Card>
       <CardHeader
-        icon={<GitPullRequest size={20} strokeWidth={ICON_STROKE} />}
         title="Previews of pull requests"
         description="Each pull request into this project's branch gets a copy at an address of its own, deployed on every push and removed when it closes. Pull requests from forks get none."
         action={
@@ -274,7 +273,6 @@ function EnvForm({ projectId, initial, projectKeys }: { projectId: number; initi
   return (
     <Card>
       <CardHeader
-        icon={<KeyRound size={20} strokeWidth={ICON_STROKE} />}
         title="Preview variables"
         description="All that previews are given. Anyone who can push a branch can read these, so use test accounts and a test database, never the live ones."
       />

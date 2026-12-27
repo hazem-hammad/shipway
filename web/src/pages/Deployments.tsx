@@ -305,8 +305,8 @@ function LiveIndicator({ inFlight, updatedAt, fetching }: { inFlight: number; up
 
   if (inFlight > 0) {
     return (
-      <span className="inline-flex items-center gap-2 text-sm font-medium text-warn">
-        <StatusDot status="warn" pulse />
+      <span className="inline-flex items-center gap-2 text-sm font-medium text-accent-text">
+        <StatusDot status="busy" />
         {inFlight} in progress
       </span>
     );

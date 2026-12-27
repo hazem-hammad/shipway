@@ -12,10 +12,9 @@
  */
 import { useState } from 'react';
 import { useLocation } from 'wouter';
-import { Trash2 } from 'lucide-react';
 import { ApiError, deleteProject, type Project, type UndroppedDatabase } from '../../api';
 import { useDatabases, useIsAdmin, useProject } from '../../hooks';
-import { Button, Card, CardHeader, Chip, ICON_STROKE, Input, ReadOnlyNotice, Skeleton } from '../../components/ui';
+import { Button, Card, CardHeader, Chip, Input, ReadOnlyNotice, Skeleton } from '../../components/ui';
 
 export default function DangerTab({ projectId }: { projectId: number }) {
   const projectQuery = useProject(projectId);
@@ -77,7 +76,7 @@ function DangerPanel({ project }: { project: Project }) {
 
   return (
     <Card className="max-w-[640px]">
-      <CardHeader icon={<Trash2 size={20} strokeWidth={ICON_STROKE} />} title="Delete project" description="Permanently removes this project and everything it deployed." />
+      <CardHeader title="Delete project" description="Permanently removes this project and everything it deployed." />
 
       {/* Named, itemized, and specific: a confirmation that says "and everything it deployed" leaves
           the reader to guess whether that includes their data. The database names are the part

@@ -2,13 +2,15 @@
 import { type FormEvent, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, login } from '../api';
+import { Eye, EyeOff } from 'lucide-react';
 import AuthShell from '../components/AuthShell';
-import { Button, Field, Input } from '../components/ui';
+import { Button, Field, ICON_STROKE, Input } from '../components/ui';
 
 export default function Login() {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [shown, setShown] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -37,7 +39,7 @@ export default function Login() {
   }
 
   return (
-    <AuthShell title="Sign in">
+    <AuthShell title="Sign in" busy={submitting}>
       <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-4" noValidate>
         <Field label="Email">
           <Input
@@ -49,17 +51,29 @@ export default function Login() {
             autoFocus
             value={email}
             onChange={(event) => setEmail(event.target.value)}
+            className="h-11!"
           />
         </Field>
         <Field label="Password">
-          <Input
-            type="password"
-            name="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
+          <span className="relative block">
+            <Input
+              type={shown ? 'text' : 'password'}
+              name="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="h-11! pr-11"
+            />
+            <button
+              type="button"
+              aria-label={shown ? 'Hide the password' : 'Show the password'}
+              onClick={() => setShown(!shown)}
+              className="absolute inset-y-0 right-1 my-auto grid h-9 w-9 place-items-center rounded-lg text-icon hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              {shown ? <EyeOff size={18} strokeWidth={ICON_STROKE} aria-hidden /> : <Eye size={18} strokeWidth={ICON_STROKE} aria-hidden />}
+            </button>
+          </span>
         </Field>
 
         {error && (
@@ -68,7 +82,7 @@ export default function Login() {
           </p>
         )}
 
-        <Button type="submit" loading={submitting} className="mt-1 w-full">
+        <Button type="submit" loading={submitting} className="mt-2 h-11! w-full">
           Sign in
         </Button>
       </form>

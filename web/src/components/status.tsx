@@ -12,11 +12,11 @@ import { formatSince, formatTimestamp } from '../lib/format';
 import { StatusDot, type StatusDotStatus } from './ui';
 
 export const DEPLOY_STATUS: Record<DeploymentStatus, { label: string; dot: StatusDotStatus; text: string }> = {
-  queued: { label: 'Queued', dot: 'warn', text: 'text-warn' },
-  running: { label: 'Deploying', dot: 'warn', text: 'text-warn' },
+  queued: { label: 'Queued', dot: 'busy', text: 'text-accent-text' },
+  running: { label: 'Deploying', dot: 'busy', text: 'text-accent-text' },
   success: { label: 'Succeeded', dot: 'ok', text: 'text-ink' },
   failed: { label: 'Failed', dot: 'danger', text: 'text-danger' },
-  rolled_back: { label: 'Rolled back', dot: 'ok', text: 'text-ink' },
+  rolled_back: { label: 'Rolled back', dot: 'warn', text: 'text-warn' },
   canceled: { label: 'Canceled', dot: 'idle', text: 'text-soft' },
 };
 
@@ -49,13 +49,13 @@ export function isDown(runtime: ProjectRuntime | undefined): boolean {
   return runtime?.state === 'crashed' || runtime?.state === 'stopped';
 }
 
-/** Renders nothing when the runtime is not known. */
-export function RuntimeStatus({ runtime, since = false }: { runtime: ProjectRuntime | undefined; since?: boolean }) {
+/** Renders nothing when the runtime is not known. `small` is for a tile. */
+export function RuntimeStatus({ runtime, since = false, small = false }: { runtime: ProjectRuntime | undefined; since?: boolean; small?: boolean }) {
   if (!runtime) return null;
   const { label, dot, text, title } = RUNTIME[runtime.state];
   const at = since && dot && runtime.state !== 'not_here' && runtime.since ? Date.parse(runtime.since) : NaN;
   return (
-    <span className={`inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${text}`} title={title}>
+    <span className={`inline-flex items-center gap-1.5 ${small ? 'text-xs' : 'text-sm'} font-medium whitespace-nowrap ${text}`} title={title}>
       {dot && <StatusDot status={dot} decorative />}
       {label}
       {!Number.isNaN(at) && (

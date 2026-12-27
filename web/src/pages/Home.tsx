@@ -1,14 +1,15 @@
 /**
- * Home (route `/`): the state of everything at a glance, read from top to bottom. The counts, then
- * what needs someone, then the latest deployments beside what is up right now. What is up comes from
+ * Home (route `/`): the state of everything at a glance, read from top to bottom. One sentence that
+ * says how things are, what needs someone, every project as a tile, then the latest deployments. What is up comes from
  * each project's runtime and never from its last deployment (see components/status.tsx); a server that
  * does not report runtimes leaves those parts out.
  */
 import type { ReactNode } from 'react';
 import { Link } from 'wouter';
-import { ArrowRight, CircleCheck, ExternalLink, TriangleAlert } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { isPendingDeploymentStatus, type ProjectListItem } from '../api';
-import { useGlobalDeployments, useOverview, useProjects } from '../hooks';
+import { useFolders, useGlobalDeployments, useOverview, useProjects } from '../hooks';
+import { Lane } from '../components/Releases';
 import { DEPLOY_STATUS, DeployStatus, isDown, RuntimeStatus } from '../components/status';
 import { formatRelativeTime } from '../lib/format';
 import { ButtonLink, EmptyState, ICON_STROKE, PageHeader, Skeleton, TableCard } from '../components/ui';
@@ -54,8 +55,8 @@ export default function HomePage() {
 
   return (
     <>
-      <PageHeader title="Home" subtitle="What is up, what is down, and what was deployed last" />
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-8">
+        <Summary projects={projects} />
 
       {servicesDown.length > 0 && (
         <p role="alert" className="flex items-start gap-2 rounded-2xl border border-danger/40 bg-danger-tint px-4 py-3 text-sm font-medium text-danger">
@@ -69,10 +70,9 @@ export default function HomePage() {
         </p>
       )}
 
-      <Counts projects={projects} />
       <NeedsAttention projects={projects} />
+      <Wall projects={projects} />
 
-      <div className="grid grid-cols-1 items-start gap-5 min-[1200px]:grid-cols-[minmax(0,1fr)_340px]">
         <Section title="Recent deployments" action={<Link href="/deployments" className={`text-sm ${LINK}`}>All deployments</Link>}>
           {deploymentsQuery.isError ? (
             <p role="alert" className="text-sm text-danger">
@@ -86,9 +86,6 @@ export default function HomePage() {
             </DeploymentsTableShell>
           )}
         </Section>
-
-        <SideList projects={projects} />
-      </div>
       </div>
     </>
   );
@@ -107,43 +104,55 @@ function Section({ title, action, children }: { title: ReactNode; action?: React
 }
 
 // ---------------------------------------------------------------------------
-// The counts: each one opens the projects it counted.
+// How things are, in one sentence, and the lists behind it.
 // ---------------------------------------------------------------------------
 
-function Counts({ projects }: { projects: ProjectListItem[] }) {
-  const reportsRuntime = projects.some((project) => project.runtime !== undefined);
-  const count = (test: (project: ProjectListItem) => boolean) => projects.filter(test).length;
+const plural = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
 
-  const cells = [
-    { label: 'Projects', value: projects.length, href: '/projects' },
-    ...(reportsRuntime
-      ? [
-          { label: 'Running', value: count((project) => project.runtime?.state === 'running'), href: '/projects?runtime=running' },
-          { label: 'Down', value: count((project) => isDown(project.runtime)), href: '/projects?runtime=down', bad: true },
-        ]
-      : []),
-    { label: 'Last deployment failed', value: count((project) => project.lastDeployment?.status === 'failed'), href: '/projects?status=failed', bad: true },
-    { label: 'Deploying now', value: count((project) => isPendingDeploymentStatus(project.lastDeployment?.status)), href: '/projects?status=building' },
+function Summary({ projects }: { projects: ProjectListItem[] }) {
+  const count = (test: (project: ProjectListItem) => boolean) => projects.filter(test).length;
+  const reportsRuntime = projects.some((project) => project.runtime !== undefined);
+  const down = count((project) => isDown(project.runtime));
+  const here = count((project) => project.runtime !== undefined && project.runtime.state !== 'not_here');
+  const failed = count((project) => project.lastDeployment?.status === 'failed');
+  const deploying = count((project) => isPendingDeploymentStatus(project.lastDeployment?.status));
+
+  const title = !reportsRuntime
+    ? plural(projects.length, 'project', 'projects')
+    : here === 0
+      ? 'Nothing is deployed on this server yet'
+      : down === 0
+        ? here === 1
+          ? 'Your project is up'
+          : `All ${String(here)} projects are up`
+        : `${String(here - down)} of ${String(here)} projects are up`;
+
+  const links = [
+    ...(down > 0 ? [{ text: plural(down, 'is down', 'are down'), href: '/projects?runtime=down', tone: 'text-danger' }] : []),
+    ...(failed > 0 ? [{ text: plural(failed, 'failed its last deployment', 'failed their last deployment'), href: '/projects?status=failed', tone: 'text-danger' }] : []),
+    ...(deploying > 0 ? [{ text: plural(deploying, 'is deploying now', 'are deploying now'), href: '/projects?status=building', tone: 'text-link' }] : []),
   ];
 
   return (
-    <nav
-      aria-label="Projects by state"
-      className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none"
-    >
-      {cells.map((cell, index) => (
-        <Link
-          key={cell.label}
-          href={cell.href}
-          className={`flex flex-col justify-between bg-surface px-4 py-3 transition-colors duration-150 ease-out hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus ${
-            index === 0 && cells.length % 2 === 1 ? 'col-span-2 sm:col-span-1' : ''
-          }`}
-        >
-          <span className="text-sm text-soft">{cell.label}</span>
-          <span className={`mt-0.5 text-3xl font-semibold tabular-nums ${'bad' in cell && cell.value > 0 ? 'text-danger' : 'text-ink'}`}>{cell.value}</span>
-        </Link>
-      ))}
-    </nav>
+    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+      <div>
+        <h1 className="text-[32px] leading-[1.15] font-semibold tracking-[-0.03em] text-ink">{title}</h1>
+        <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-base">
+          {links.length === 0 ? (
+            <span className="text-soft">Nothing needs attention.</span>
+          ) : (
+            links.map((link) => (
+              <Link key={link.href} href={link.href} className={`rounded font-medium underline decoration-current/30 underline-offset-4 hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${link.tone}`}>
+                {link.text}
+              </Link>
+            ))
+          )}
+        </p>
+      </div>
+      <ButtonLink href="/projects" variant="outline">
+        All projects
+      </ButtonLink>
+    </header>
   );
 }
 
@@ -158,14 +167,7 @@ function NeedsAttention({ projects }: { projects: ProjectListItem[] }) {
     .sort((a, b) => Number(isDown(b.runtime)) - Number(isDown(a.runtime)) || (b.lastDeployment?.finishedAt ?? 0) - (a.lastDeployment?.finishedAt ?? 0));
   const shown = rows.slice(0, SIDE_ROWS);
 
-  if (rows.length === 0) {
-    return (
-      <p className="flex items-center gap-2 text-sm text-soft">
-        <CircleCheck size={16} strokeWidth={ICON_STROKE} aria-hidden className="text-ok" />
-        Nothing needs attention.
-      </p>
-    );
-  }
+  if (rows.length === 0) return null;
 
   return (
     <Section title="Needs attention">
@@ -192,7 +194,7 @@ function NeedsAttention({ projects }: { projects: ProjectListItem[] }) {
                   <td>
                     <ProjectLink project={project} />
                   </td>
-                  <td>{down ? <RuntimeStatus runtime={project.runtime} since /> : <span className="text-sm font-medium text-danger">Last deployment failed</span>}</td>
+                  <td>{down ? <><span className="sm:hidden"><RuntimeStatus runtime={project.runtime} /></span><span className="hidden sm:inline"><RuntimeStatus runtime={project.runtime} since /></span></> : <span className="text-sm font-medium text-danger"><span className="max-sm:hidden">Last deployment failed</span><span className="sm:hidden">Failed to deploy</span></span>}</td>
                   <td className="hidden whitespace-nowrap text-soft sm:table-cell">
                     {last ? `${DEPLOY_STATUS[last.status].label}${last.finishedAt === null ? '' : ` ${formatRelativeTime(last.finishedAt)}`}` : 'Never deployed'}
                   </td>
@@ -209,7 +211,7 @@ function NeedsAttention({ projects }: { projects: ProjectListItem[] }) {
           </tbody>
         </table>
       </TableCard>
-      {rows.length > shown.length && <p className="mt-2 text-sm text-soft">And {rows.length - shown.length} more. The counts above open the full lists.</p>}
+      {rows.length > shown.length && <p className="mt-2 text-sm text-soft">And {rows.length - shown.length} more. The links above open the full lists.</p>}
     </Section>
   );
 }
@@ -218,7 +220,7 @@ function ProjectLink({ project }: { project: ProjectListItem }) {
   return (
     <Link
       href={`/projects/${String(project.id)}`}
-      className="block max-w-[11rem] truncate rounded text-base font-semibold text-ink transition-colors duration-150 ease-out hover:text-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:max-w-[16rem]"
+      className="block max-w-[9.5rem] truncate rounded text-base font-semibold text-ink transition-colors duration-150 ease-out hover:text-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:max-w-[16rem]"
     >
       {project.name}
     </Link>
@@ -226,70 +228,82 @@ function ProjectLink({ project }: { project: ProjectListItem }) {
 }
 
 // ---------------------------------------------------------------------------
-// The side list: what is running, or just the projects when runtimes are not reported.
+// The wall: every project, by folder. Its colour is whether it is up, and it is the way in.
 // ---------------------------------------------------------------------------
 
-function SideList({ projects }: { projects: ProjectListItem[] }) {
-  const reportsRuntime = projects.some((project) => project.runtime !== undefined);
-  const byLastDeployment = [...projects].sort((a, b) => (b.lastDeployment?.finishedAt ?? 0) - (a.lastDeployment?.finishedAt ?? 0));
-  const rows = reportsRuntime ? byLastDeployment.filter((project) => project.runtime?.state === 'running') : byLastDeployment;
-  const shown = rows.slice(0, SIDE_ROWS);
+function Wall({ projects }: { projects: ProjectListItem[] }) {
+  const folders = useFolders().data ?? [];
+  const byName = [...projects].sort((a, b) => a.name.localeCompare(b.name));
+  const groups = [
+    ...folders.map((folder) => ({ key: folder.slug, name: folder.name, rows: byName.filter((project) => project.folderId === folder.id) })),
+    { key: '-', name: folders.length > 0 ? 'No folder' : '', rows: byName.filter((project) => !folders.some((folder) => folder.id === project.folderId)) },
+  ].filter((group) => group.rows.length > 0);
 
   return (
-    <Section
-      title={reportsRuntime ? 'Running now' : 'Projects'}
-      action={
-        <Link href={reportsRuntime ? '/projects?runtime=running' : '/projects'} className={`text-sm ${LINK}`}>
-          {rows.length > shown.length ? `All ${String(rows.length)}` : 'All projects'}
-        </Link>
-      }
-    >
-      {shown.length === 0 ? (
-        <EmptyState message="No project is running." />
-      ) : (
-        <TableCard className="divide-y divide-line">
-          {shown.map((project) => (
-            <div key={project.id} className="flex min-h-12 items-center gap-3 px-4 py-2 transition-colors duration-150 ease-out hover:bg-surface-2">
-              <div className="min-w-0 flex-1">
-                <ProjectLink project={project} />
-                {project.domain && (
-                  <a
-                    href={`https://${project.domain}`}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="inline-flex max-w-full items-center gap-1 rounded text-xs text-soft hover:text-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                  >
-                    <span className="truncate">{project.domain}</span>
-                    <ExternalLink size={11} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0" />
-                  </a>
-                )}
-              </div>
-              {reportsRuntime ? (
-                <RuntimeStatus runtime={project.runtime} />
-              ) : project.lastDeployment ? (
-                <DeployStatus status={project.lastDeployment.status} />
-              ) : (
-                <ArrowRight size={16} strokeWidth={ICON_STROKE} aria-hidden className="text-icon" />
-              )}
-            </div>
-          ))}
-        </TableCard>
-      )}
+    <Section title="Every project">
+      <div className="flex flex-wrap gap-x-5 gap-y-4">
+        {groups.map((group) => (
+          <div key={group.key} className="min-w-0 max-sm:w-full">
+            {group.name && (
+              <Link href={`/projects?folder=${encodeURIComponent(group.key)}`} className="mb-1.5 inline-block rounded text-sm font-medium text-soft hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+                {group.name}
+              </Link>
+            )}
+            <ul className="flex flex-wrap gap-1.5">
+              {group.rows.map((project) => (
+                <li key={project.id} className="min-w-0 max-sm:w-[calc(50%-3px)]">
+                  <Tile project={project} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
     </Section>
+  );
+}
+
+function Tile({ project }: { project: ProjectListItem }) {
+  const deploying = isPendingDeploymentStatus(project.lastDeployment?.status);
+  const down = isDown(project.runtime);
+  const away = project.runtime?.state === 'not_here';
+  const look = down
+    ? 'border-danger bg-danger-tint text-danger'
+    : deploying
+      ? 'border-primary bg-accent-soft text-accent-text'
+      : away
+        ? 'border-dashed border-line-strong text-soft hover:bg-surface-2'
+        : 'border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-2';
+
+  return (
+    <Link
+      href={`/projects/${String(project.id)}`}
+      title={project.name}
+      className={`flex h-[58px] w-full flex-col justify-center rounded-xl border px-3 transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:w-[158px] ${look}`}
+    >
+      <span className="truncate text-sm font-semibold">{project.name}</span>
+      <span className="mt-1 flex h-4 items-center text-xs">
+        {deploying ? <><span className="sr-only">Deploying</span><Lane running className="w-full" /></> : project.runtime ? <RuntimeStatus runtime={project.runtime} small /> : project.lastDeployment ? <DeployStatus status={project.lastDeployment.status} /> : 'Never deployed'}
+      </span>
+    </Link>
   );
 }
 
 function HomeSkeleton() {
   return (
-    <div aria-busy="true">
-      <PageHeader title="Home" subtitle="What is up, what is down, and what was deployed last" />
-      <Skeleton className="h-[74px] w-full rounded-2xl" />
-      <div className="mt-5 grid grid-cols-1 items-start gap-5 min-[1200px]:grid-cols-[minmax(0,1fr)_340px]">
-        <DeploymentsTableShell short>
-          <DeploymentsSkeletonRows short />
-        </DeploymentsTableShell>
-        <Skeleton className="h-72 w-full rounded-2xl" />
+    <div aria-busy="true" className="flex flex-col gap-8">
+      <div>
+        <Skeleton className="h-9 w-80 max-w-full" />
+        <Skeleton className="mt-2.5 h-5 w-56" />
       </div>
+      <div className="flex flex-wrap gap-1.5">
+        {Array.from({ length: 14 }, (_, index) => (
+          <Skeleton key={index} className="h-[58px] w-[158px] rounded-xl" />
+        ))}
+      </div>
+      <DeploymentsTableShell short>
+        <DeploymentsSkeletonRows short />
+      </DeploymentsTableShell>
     </div>
   );
 }

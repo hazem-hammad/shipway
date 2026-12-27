@@ -23,10 +23,11 @@ export const ICON_STROKE = 1.75;
 // Status dot — plain 8px dot, no glow (DESIGN.md, Status dots).
 // ---------------------------------------------------------------------------
 
-export type StatusDotStatus = 'ok' | 'warn' | 'danger' | 'idle';
+export type StatusDotStatus = 'ok' | 'busy' | 'warn' | 'danger' | 'idle';
 
 const DOT_COLOR: Record<StatusDotStatus, string> = {
   ok: 'var(--dot-ok)',
+  busy: 'var(--primary)',
   warn: 'var(--dot-warn)',
   danger: 'var(--dot-danger)',
   idle: 'var(--dot-idle)',
@@ -34,14 +35,15 @@ const DOT_COLOR: Record<StatusDotStatus, string> = {
 
 const DOT_LABEL: Record<StatusDotStatus, string> = {
   ok: 'ok',
-  warn: 'in progress',
+  busy: 'in progress',
+  warn: 'warning',
   danger: 'failed',
   idle: 'idle',
 };
 
 export interface StatusDotProps {
   status: StatusDotStatus;
-  /** Defaults to pulsing only for `warn` (running/queued), per DESIGN.md. */
+  /** Defaults to pulsing only for `busy` (running/queued), per DESIGN.md. */
   pulse?: boolean;
   label?: string;
   /** The state is written right beside the dot, so a screen reader is not told it twice. */
@@ -50,7 +52,7 @@ export interface StatusDotProps {
 }
 
 export function StatusDot({ status, pulse, label, decorative = false, className = '' }: StatusDotProps) {
-  const shouldPulse = pulse ?? status === 'warn';
+  const shouldPulse = pulse ?? status === 'busy';
 
   return (
     <span
@@ -658,7 +660,7 @@ export interface PageHeaderProps {
   actions?: ReactNode;
 }
 
-/** Title 22px/600 + subtitle line under it (DESIGN.md Page header). */
+/** Title 26px/600 + subtitle line under it (DESIGN.md Page header). */
 export function PageHeader({ title, subtitle, actions }: PageHeaderProps) {
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
@@ -713,7 +715,7 @@ export const TAB_STRIP = 'flex items-stretch gap-1 overflow-x-auto border-b bord
 
 export function tabClasses(active: boolean): string {
   return `inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-base font-medium whitespace-nowrap transition-colors duration-150 ease-out focus-visible:rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus ${
-    active ? 'border-primary text-accent-text' : 'border-transparent text-soft hover:border-line-strong hover:text-ink'
+    active ? 'border-primary font-semibold text-ink' : 'border-transparent text-soft hover:border-line-strong hover:text-ink'
   }`;
 }
 
@@ -757,12 +759,12 @@ export function Skeleton({ className = '' }: { className?: string }) {
   return <div className={`skeleton rounded-lg ${className}`} aria-hidden />;
 }
 
-/** Full-page skeleton mirroring the shell: the blue side menu (a bar on a phone) and the content. */
+/** Full-page skeleton mirroring the shell: the side menu (a bar on a phone) and the sheet the page is on. */
 export function ShellSkeleton() {
   return (
     <div className="min-h-screen bg-page min-[900px]:flex" aria-busy="true">
-      <div className="side-surface h-12 min-[900px]:h-screen min-[900px]:w-[228px] min-[900px]:shrink-0" />
-      <div className="flex-1 px-4 py-5 sm:px-6 min-[900px]:px-8">
+      <div className="h-12 min-[900px]:h-screen min-[900px]:w-[228px] min-[900px]:shrink-0" />
+      <div className="min-h-[calc(100vh-3rem)] flex-1 border-line bg-surface px-4 py-5 sm:px-6 min-[900px]:my-2 min-[900px]:mr-2 min-[900px]:min-h-0 min-[900px]:rounded-2xl min-[900px]:border min-[900px]:px-8">
         <Skeleton className="mb-5 h-7 w-48" />
         <Skeleton className="h-24 w-full rounded-2xl" />
         <Skeleton className="mt-4 h-72 w-full rounded-2xl" />

@@ -13,10 +13,9 @@
  */
 import { type FormEvent, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Mail as MailIcon } from 'lucide-react';
 import { ApiError, putMailConfig, testMailConfig, type MailConfig, type MailConfigUpdate, type MailDriver } from '../../api';
 import { useIsAdmin, useMailConfig } from '../../hooks';
-import { Badge, Button, Card, CardHeader, Field, ICON_STROKE, Input, ReadOnlyNotice, Select, Skeleton, Toggle } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, Field, Input, ReadOnlyNotice, Select, Skeleton, Toggle } from '../../components/ui';
 import { SES_DEFAULT_REGION, SES_REGIONS, sesSmtpHost } from '../../lib/ses';
 
 const DRIVER_OPTIONS: { value: MailDriver; label: string; blurb: string }[] = [
@@ -33,7 +32,6 @@ export default function MailSection() {
   return (
     <Card>
       <CardHeader
-        icon={<MailIcon size={20} strokeWidth={ICON_STROKE} />}
         title="Mail"
         description="How Shipway sends invites and notifications. This is separate from a project's own SMTP settings."
       />

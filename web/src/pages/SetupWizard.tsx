@@ -1,10 +1,10 @@
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useLocation } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Cloud, GitBranch, Server, UserPlus } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { ApiError, fetchGithubManifest, putSettings, setupAdmin, verifyCloudflare, type CloudflareVerifyResult, type Me } from '../api';
 import { submitManifestForm } from '../lib/github';
-import { Button, Card, CardHeader, Field, ICON_STROKE, Input, StatusDot } from '../components/ui';
+import { Button, Card, CardHeader, Field, Input, StatusDot } from '../components/ui';
 
 const STEP_LABELS = ['Admin', 'Server', 'Cloudflare', 'GitHub'];
 
@@ -140,10 +140,10 @@ function errorMessage(err: unknown): string {
 }
 
 /** Card-header pattern shared by every step (DESIGN.md Cards). */
-function StepCard({ icon, title, description, children }: { icon: ReactNode; title: string; description: string; children: ReactNode }) {
+function StepCard({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
     <Card>
-      <CardHeader icon={icon} title={title} description={description} />
+      <CardHeader title={title} description={description} />
       <div className="mt-5">{children}</div>
     </Card>
   );
@@ -174,7 +174,6 @@ function AdminStep({ onDone }: { onDone: (me: Me) => void }) {
 
   return (
     <StepCard
-      icon={<UserPlus size={20} strokeWidth={ICON_STROKE} />}
       title="Create the admin account"
       description="This is the first user. Add teammates later from Settings."
     >
@@ -238,7 +237,6 @@ function ServerSettingsStep({ onDone }: { onDone: (baseDomain: string, serverIp:
 
   return (
     <StepCard
-      icon={<Server size={20} strokeWidth={ICON_STROKE} />}
       title="Server settings"
       description="Where deployed apps live and who issues their TLS certificates."
     >
@@ -314,7 +312,6 @@ function CloudflareStep({ onDone }: { onDone: (summary: string) => void }) {
 
   return (
     <StepCard
-      icon={<Cloud size={20} strokeWidth={ICON_STROKE} />}
       title="Cloudflare"
       description="Shipway creates the DNS record for each project&rsquo;s subdomain."
     >
@@ -396,7 +393,6 @@ function GithubStep({ onSkip }: { onSkip: () => void }) {
 
   return (
     <StepCard
-      icon={<GitBranch size={20} strokeWidth={ICON_STROKE} />}
       title="GitHub App"
       description="Shipway deploys from GitHub through a GitHub App scoped to the repositories you choose. Creating one takes you to GitHub and back."
     >
