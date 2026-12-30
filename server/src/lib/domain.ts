@@ -42,6 +42,49 @@ export function projectDomain(project: HostedProject, baseDomain: string): strin
 const MAX_SLUG_LENGTH = 40;
 
 /**
+ * An ADDRESS is what a person types in front of a base domain: one label (`klk`), or up to three with
+ * dots between them (`klk.staging`). Only an address can have dots. A slug never does, and neither does
+ * a stored `subdomain`: `klk.staging` on `example.com` is stored as `klk` under the base domain
+ * `staging.example.com`, because one wildcard certificate covers one label (`services/domains.ts`).
+ */
+export const MAX_ADDRESS_LABELS = 3;
+const LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** What is wrong with an address, or `null`. The length of the whole host is checked with its domain. */
+export function addressProblem(address: string): string | null {
+  const labels = address.split('.');
+  if (labels.length > MAX_ADDRESS_LABELS) return `Use at most ${String(MAX_ADDRESS_LABELS)} parts, such as api.shop.staging.`;
+  if (labels.some((label) => !LABEL_RE.test(label))) {
+    return 'Lowercase letters, numbers and hyphens, with a dot between parts. A part cannot start or end with a hyphen.';
+  }
+  return null;
+}
+
+/** `a.b.c` is `a` under `b.c`; `a` is itself, under nothing. */
+export function splitAddress(address: string): { label: string; parent: string | null } {
+  const dot = address.indexOf('.');
+  return dot === -1 ? { label: address, parent: null } : { label: address.slice(0, dot), parent: address.slice(dot + 1) };
+}
+
+/**
+ * Names Shipway's own pages and files use, or may use: `ship.` and `mail.` are its vhosts and DNS
+ * records, `deploy` was the dashboard's before `ship`, `www` and `api` are the likeliest next ones, and
+ * `default` would give a project the file name of the catch-all vhost (`shipway-default.conf`).
+ */
+export const RESERVED_SLUGS = ['dashboard', 'mailpit', 'ship', 'deploy', 'mail', 'www', 'api', 'default'] as const;
+
+/** The slug for an address: dots become hyphens, cut to fit, with `-2`, `-3`... while `taken` has it. */
+export function freeSlug(address: string, taken: ReadonlySet<string>): string {
+  const cut = (length: number): string => address.replaceAll('.', '-').slice(0, length).replace(/-+$/, '');
+  let slug = cut(MAX_SLUG_LENGTH);
+  for (let n = 2; taken.has(slug); n += 1) {
+    const suffix = `-${String(n)}`;
+    slug = `${cut(MAX_SLUG_LENGTH - suffix.length)}${suffix}`;
+  }
+  return slug;
+}
+
+/**
  * Picks the `slug` and `subdomain` for a NEW project that asked to be served at `host`.
  *
  * What the user types into "Subdomain" is an address, and the only thing that should refuse it is
@@ -51,26 +94,18 @@ const MAX_SLUG_LENGTH = 40;
  * a free address over an internal name the user never sees, the new project gets the next free
  * `<host>-2`, `<host>-3`, … as its slug and `host` as an explicit subdomain.
  *
- * Returns `null` when `host` is genuinely taken — some existing project is served at it.
+ * Returns `null` when `host` is genuinely taken — some existing project is served at it. The same name
+ * under two base domains is two addresses, so `sameBase` says which projects can be in the way (all of
+ * them when it is left out). Slugs are shared by every project.
  */
-export function resolveNewProjectAddress(
+export function resolveNewProjectAddress<P extends HostedProject>(
   host: string,
-  existing: readonly HostedProject[],
+  existing: readonly P[],
+  sameBase: (project: P) => boolean = () => true,
 ): { slug: string; subdomain: string | null } | null {
-  if (existing.some((project) => projectHost(project) === host)) {
+  if (existing.some((project) => sameBase(project) && projectHost(project) === host)) {
     return null;
   }
-  const slugs = new Set(existing.map((project) => project.slug));
-  if (!slugs.has(host)) {
-    return { slug: host, subdomain: null };
-  }
-  for (let n = 2; ; n += 1) {
-    const suffix = `-${String(n)}`;
-    // Trimmed to fit, and never left ending in a hyphen before the suffix's own.
-    const base = host.slice(0, MAX_SLUG_LENGTH - suffix.length).replace(/-+$/, '');
-    const slug = `${base}${suffix}`;
-    if (!slugs.has(slug)) {
-      return { slug, subdomain: host };
-    }
-  }
+  const slug = freeSlug(host, new Set(existing.map((project) => project.slug)));
+  return { slug, subdomain: slug === host ? null : host };
 }

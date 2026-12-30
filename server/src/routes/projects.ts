@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { ShipwayDb } from '../db/index.js';
 import { cronJobs, deployments, folders, projectNotificationEvents, projects, workers } from '../db/schema.js';
@@ -19,17 +19,17 @@ import {
   LARAVEL_DEFAULT_WORKER,
 } from '../deploy/laravel.js';
 import { NODE_BUILD_CMD, NODE_INSTALL_CMD, NODE_START_CMD } from '../deploy/node.js';
-import { requireRole } from '../lib/authz.js';
-import { projectDomain, projectHost, resolveNewProjectAddress } from '../lib/domain.js';
+import { hasRole, requireRole } from '../lib/authz.js';
+import { RESERVED_SLUGS, addressProblem, freeSlug, projectDomain, projectHost, resolveNewProjectAddress } from '../lib/domain.js';
 import { HOST_OPTIONS, projectOptions, projectOptionsSchema } from '../lib/projectoptions.js';
-import { baseDomainRow, builtInHost, domainsOf, hostTakenBy, mainHost, projectBaseDomain } from '../services/addresses.js';
+import { baseDomainRow, builtInHost, domainsOf, hostTakenBy, mainHost, pendingMove } from '../services/addresses.js';
 import { currentUserId } from '../lib/apitokens.js';
 import { accessibleProjectIds, grantProjectAccess } from '../lib/projectaccess.js';
 import { getActor, recordAudit } from '../services/audit.js';
+import { DomainError, hostErrorMessage, type AddressTarget } from '../services/domains.js';
 import { applyEnvToRunning } from '../services/envapply.js';
 import {
   ProvisionError,
-  changeProjectSubdomain,
   deprovisionProject,
   provisionProject,
   refreshProjectConfig,
@@ -38,7 +38,7 @@ import {
   type ProvisionDeps,
 } from '../services/provisioner.js';
 import { readRuntimes } from '../services/runtime.js';
-import { CloneError, cloneProject, rewriteEnvDomain, type CloneDeps } from '../services/projectclone.js';
+import { CloneError, cloneProject, type CloneDeps } from '../services/projectclone.js';
 import { allocatePort } from '../system/ports.js';
 import { SLUG_RE, isValidPublicDir, isValidSharedPaths } from '../system/templates.js';
 import { hashAuthPassword, isValidAuthUser } from '../system/htpasswd.js';
@@ -61,19 +61,7 @@ const PHP_VERSION_ENUM = z.enum(['7.4', '8.1', '8.2', '8.3', '8.4']);
 /** Node versions the host has installed (via nvm/system) for `node`/`nextjs` projects. */
 const NODE_VERSION_ENUM = z.enum(['18', '20', '22']);
 
-/**
- * Slugs Shipway's own vhosts/DNS records occupy (`setup/install.sh`'s `shipway-dashboard`/
- * `shipway-mailpit` vhosts, and the `ship.`/`mail.` DNS `A` records it creates) — all of which
- * pass `SLUG_RE` and would otherwise let a project silently clobber (or, on delete, tear down) part
- * of the tool itself. `deploy`, `www`, and `api` are reserved too: `deploy` was this same
- * subdomain's name before the dashboard moved to `ship.<base-domain>`, kept reserved so an existing
- * install's old bookmarks/links don't get silently repurposed by a new project, and `www`/`api` are
- * the most likely accidental collisions with a future Shipway-owned subdomain. `default` is reserved
- * because Shipway's own catch-all vhost is installed as `shipway-default.conf` — a project with that
- * slug would render to the same filename and overwrite it (or remove it on delete), restoring the
- * very fallback bug the catch-all exists to fix.
- */
-export const RESERVED_SLUGS = ['dashboard', 'mailpit', 'ship', 'deploy', 'mail', 'www', 'api', 'default'] as const;
+export { RESERVED_SLUGS };
 
 /** `publicDir` is a release-relative sub-path interpolated into the nginx vhost's `root` directive
  * (see `system/templates.ts`'s `renderNginxVhost`) — validated here so a value that could escape the
@@ -100,7 +88,8 @@ const folderIdSchema = z.number().int().nullable();
 const createProjectSchema = z
   .object({
     name: z.string().min(1),
-    slug: z.string().regex(SLUG_RE),
+    /** The address asked for, which can have dots in it. The slug itself is made from it and has none. */
+    slug: z.string().refine((value) => addressProblem(value) === null),
     repo: z.string().regex(REPO_RE).optional(),
     repoUrl: repoUrlSchema.optional(),
     branch: z.string().min(1),
@@ -157,12 +146,12 @@ const patchProjectSchema = z
 const IMMUTABLE_PATCH_FIELDS = ['slug', 'repo', 'type'] as const;
 
 /**
- * `PATCH /api/projects/:id/subdomain`. `subdomain` is the new host label, or `null` to move the
+ * `PATCH /api/projects/:id/subdomain`. `subdomain` is the new address (`klk`, `klk.staging`), or `null` to move the
  * project back to its slug. The two are the same request as far as the handler is concerned — `null`
  * and a value equal to the slug both normalize to a stored `NULL` (see the route).
  */
 const subdomainSchema = z.object({
-  subdomain: z.string().regex(SLUG_RE).nullable(),
+  subdomain: z.string().max(253).nullable(),
   /** The base domain to move to; absent keeps the current one, `null` is the main domain. */
   baseDomainId: z.number().int().nullable().optional(),
 });
@@ -301,7 +290,7 @@ function defaultsForType(type: ProjectType): ProjectDefaults {
  * instead of being handed the hash to crack offline.
  */
 function toPublicProject(db: ShipwayDb, project: ProjectRow) {
-  const { envEncrypted, previewEnvEncrypted, smtpConfigEncrypted, authHash, deployHookHash, options, ...rest } = project;
+  const { envEncrypted, previewEnvEncrypted, smtpConfigEncrypted, authHash, deployHookHash, options, pendingSubdomain, pendingBaseDomainId, pendingMoveError, ...rest } = project;
   const domain = mainHost(db, project);
   return {
     ...rest,
@@ -312,6 +301,7 @@ function toPublicProject(db: ShipwayDb, project: ProjectRow) {
     domain,
     url: domain === null ? null : `https://${domain}`,
     builtInDomain: builtInHost(db, project),
+    pendingMove: pendingMove(db, project),
   };
 }
 
@@ -431,30 +421,65 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(409).send({ error: 'this name is reserved' });
     }
 
-    // `body.slug` is the address the user asked for. It is refused only when another project is
-    // SERVED there; a slug merely held by a project that has since moved to another subdomain gets
-    // stepped around instead (see `resolveNewProjectAddress`).
-    const address = resolveNewProjectAddress(
-      body.slug,
-      app.db.select({ slug: projects.slug, subdomain: projects.subdomain }).from(projects).all(),
-    );
-    if (!address) {
-      return reply.code(409).send({ error: 'subdomain already in use' });
-    }
-
     if (body.folderId != null && !folderExists(app, body.folderId)) {
       return reply.code(400).send({ error: 'folder not found' });
     }
 
-    const baseDomainId = body.baseDomainId === undefined ? app.domains.defaultBaseId() : body.baseDomainId;
-    const baseError = baseDomainProblem(app, baseDomainId);
+    const typedFor = body.baseDomainId === undefined ? app.domains.defaultBaseId() : body.baseDomainId;
+    const baseError = baseDomainProblem(app, typedFor);
     if (baseError) {
       return reply.code(409).send({ error: baseError });
     }
-    const host = builtInHost(app.db, { slug: body.slug, subdomain: null, baseDomainId });
+    let target: AddressTarget;
+    try {
+      target = app.domains.resolveAddress(body.slug, typedFor);
+    } catch (err) {
+      if (err instanceof DomainError) return reply.code(err.status).send({ error: err.message });
+      throw err;
+    }
+
+    // An address is refused only when another project is SERVED there, or is about to be. A slug merely
+    // held by a project that has since moved elsewhere is stepped around (`resolveNewProjectAddress`).
+    const existing = app.db.select({ slug: projects.slug, subdomain: projects.subdomain, baseDomainId: projects.baseDomainId }).from(projects).all();
+    const host = target.base === null ? null : projectDomain({ slug: target.label }, target.base);
+    const nested = body.slug.includes('.');
+    if (!nested && resolveNewProjectAddress(body.slug, existing, (other) => other.baseDomainId === typedFor) === null) {
+      return reply.code(409).send({ error: 'subdomain already in use' });
+    }
     const takenBy = host === null ? null : hostTakenBy(app.db, host);
     if (takenBy) {
       return reply.code(409).send({ error: `${host} is already used by ${takenBy}` });
+    }
+
+    // Where the project is made: at the address itself, or, while that one has no certificate, at a
+    // plain one on the same domain (`klk-staging`), from which it moves when the certificate is there.
+    const baseDomainId = target.baseDomainId === undefined ? typedFor : target.baseDomainId;
+    let address: { slug: string; subdomain: string | null };
+    let pendingBaseId: number | null = null;
+    if (target.baseDomainId === undefined) {
+      if (!hasRole(request, 'admin')) {
+        return reply.code(403).send({ error: `${target.base} has no certificate yet. Ask an admin to set it up, or use an address without a dot.` });
+      }
+      try {
+        pendingBaseId = await app.domains.ensureBase(target);
+      } catch (err) {
+        if (err instanceof DomainError) return reply.code(err.status).send({ error: err.message });
+        throw err;
+      }
+      const now = app.db.select().from(projects).all();
+      const names = new Set(now.map((project) => project.slug));
+      let slug = freeSlug(body.slug, names);
+      for (;;) {
+        const plain = builtInHost(app.db, { slug, subdomain: null, baseDomainId });
+        if (plain === null || hostTakenBy(app.db, plain) === null) break;
+        slug = freeSlug(body.slug, names.add(slug));
+      }
+      address = { slug, subdomain: null };
+    } else if (nested) {
+      const slug = freeSlug(body.slug, new Set(existing.map((project) => project.slug)));
+      address = { slug, subdomain: slug === target.label ? null : target.label };
+    } else {
+      address = resolveNewProjectAddress(body.slug, existing, (other) => other.baseDomainId === typedFor)!;
     }
 
     const defaults = defaultsForType(body.type);
@@ -535,6 +560,8 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(502).send({ error: 'provisioning failed', step, detail: toErrorMessage(err) });
     }
 
+    if (pendingBaseId !== null) app.domains.moveWhenReady(created.id, target.label, pendingBaseId);
+
     // After provisioning, so a project that fails to provision (and is torn down again) never leaves
     // a crontab line or a systemd unit behind.
     await seedLaravelDefaults(app, created);
@@ -549,7 +576,8 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     // `dns` surfaces the DNS-step outcome (plan Task 5 / spec §3 "New Project DNS") so the UI can
     // show whether a record was created, already existed, or was skipped entirely — a DNS failure
     // still throws above (502) exactly as before, so this field is only ever present on a 201.
-    return reply.code(201).send({ ...toPublicProject(app.db, created), dns: dnsOutcome });
+    const row = app.db.select().from(projects).where(eq(projects.id, created.id)).get() ?? created;
+    return reply.code(201).send({ ...toPublicProject(app.db, row), dns: dnsOutcome });
   });
 
   /**
@@ -753,8 +781,9 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
    * every existing link to it, so it is not something a scoped member should be able to do to a
    * project they merely have access to.
    *
-   * The column is written first and rolled back if the host work fails, so the row never claims a
-   * domain that isn't actually being served.
+   * An address with a dot (`klk.staging`) needs a wildcard certificate for its parent. When that is
+   * not there yet this answers 202, the project stays where it is, and moves by itself once it is
+   * (`services/domains.ts`). `pendingMove` on the project says how that is going.
    */
   app.patch('/api/projects/:id/subdomain', async (request, reply) => {
     if (!requireRole(request, reply, 'admin')) return;
@@ -775,65 +804,51 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(404).send({ error: 'project not found' });
     }
 
-    // A subdomain equal to the slug IS the default, so it is stored as NULL rather than as a
-    // redundant copy — otherwise "move back to the slug" would leave the column pinned to a value
-    // that only coincidentally matches.
-    const requested = parsed.data.subdomain;
-    const subdomain = requested === null || requested === existing.slug ? null : requested;
-    const label = subdomain ?? existing.slug;
-    const baseDomainId = parsed.data.baseDomainId === undefined ? existing.baseDomainId : parsed.data.baseDomainId;
-
-    if (label === projectHost(existing) && baseDomainId === existing.baseDomainId) {
-      return reply.code(400).send({ error: 'this project already uses that subdomain' });
-    }
-    // Reserved for Shipway's own pages, which are only on the main domain.
-    if (baseDomainId === null && (RESERVED_SLUGS as readonly string[]).includes(label)) {
-      return reply.code(409).send({ error: 'this name is reserved' });
-    }
-    const baseError = baseDomainProblem(app, baseDomainId);
+    const typedFor = parsed.data.baseDomainId === undefined ? existing.baseDomainId : parsed.data.baseDomainId;
+    const baseError = baseDomainProblem(app, typedFor);
     if (baseError) {
       return reply.code(409).send({ error: baseError });
     }
+    let target: AddressTarget;
+    try {
+      target = app.domains.resolveAddress(parsed.data.subdomain ?? existing.slug, typedFor);
+    } catch (err) {
+      if (err instanceof DomainError) return reply.code(err.status).send({ error: err.message });
+      throw err;
+    }
+    const { label, base, baseDomainId } = target;
+    if (label === projectHost(existing) && baseDomainId === existing.baseDomainId) {
+      return reply.code(400).send({ error: 'this project already uses that subdomain' });
+    }
     // Compared by full address, so the same name can be used under two base domains. Before the main
     // domain is set there is no address yet, and the names alone are compared.
-    const base = projectBaseDomain(app.db, { baseDomainId });
     const taken = base === null
       ? app.db.select().from(projects).all().some((other) => other.id !== id && other.baseDomainId === null && projectHost(other) === label)
-      : hostTakenBy(app.db, projectDomain({ slug: existing.slug, subdomain }, base), id) !== null;
+      : hostTakenBy(app.db, projectDomain({ slug: label }, base), id) !== null;
     if (taken) {
       return reply.code(409).send({ error: 'subdomain already in use' });
     }
-
-    app.db.update(projects).set({ subdomain, baseDomainId }).where(eq(projects.id, id)).run();
-
-    let move;
-    try {
-      move = await changeProjectSubdomain(deps(), id, existing);
-    } catch (err) {
-      // Nothing on the host moved (see `changeProjectSubdomain` — every failure path restores what
-      // it touched), so the row must go back too rather than advertising a domain nginx never
-      // learned about.
-      app.db.update(projects).set({ subdomain: existing.subdomain, baseDomainId: existing.baseDomainId }).where(eq(projects.id, id)).run();
-      const step = err instanceof ProvisionError ? err.step : 'unknown';
-      return reply.code(502).send({ error: 'could not move the project', step, detail: toErrorMessage(err) });
-    }
-
-    // The env is where the old domain actually hurts: APP_URL, SESSION_DOMAIN, SANCTUM_STATEFUL_
-    // DOMAINS and any hard-coded link keep pointing at an address that no longer resolves, so the
-    // app would go on generating dead links from a subdomain change that "worked". Same substring
-    // rewrite a clone does, applied to the stored env and then pushed to the running release.
-    let envRewritten = false;
-    let envApplied = false;
-    const currentEnv = existing.envEncrypted ? app.secretBox.decrypt(existing.envEncrypted) : '';
-    const rewritten = rewriteEnvDomain(currentEnv, move.previousDomain, move.domain);
-    if (rewritten !== currentEnv) {
-      envRewritten = true;
-      app.db.update(projects).set({ envEncrypted: app.secretBox.encrypt(rewritten) }).where(eq(projects.id, id)).run();
-      const project = app.db.select().from(projects).where(eq(projects.id, id)).get();
-      envApplied = project ? (await applyEnvToRunning(app, project)).applied : false;
-    }
-
     const actor = getActor(app.db, request.session.get('userId'));
+
+    // No certificate for it yet: that is asked for, and the project follows when it is there.
+    if (baseDomainId === undefined) {
+      return domainAnswer(reply, async () => {
+        app.domains.moveWhenReady(id, label, await app.domains.ensureBase(target));
+        recordAudit(app.db, { ...actor, action: 'project.subdomain.request', targetType: 'project', targetName: existing.slug, meta: { to: `${label}.${base}` } });
+        return waitingAnswer(reply, id);
+      });
+    }
+
+    let result;
+    try {
+      result = await app.domains.move(id, { label, baseDomainId });
+    } catch (err) {
+      if (err instanceof DomainError) return reply.code(err.status).send({ error: err.message });
+      const step = err instanceof ProvisionError ? err.step : 'unknown';
+      return reply.code(502).send({ error: 'could not move the project', step, detail: hostErrorMessage(`${label}.${base}`, err) });
+    }
+    const { move, envRewritten, envApplied } = result;
+
     recordAudit(app.db, {
       ...actor,
       action: 'project.subdomain.update',
@@ -852,6 +867,45 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(500).send({ error: 'failed to update project' });
     }
     return { project: toPublicProject(app.db, updated), move, envRewritten, envApplied };
+  });
+
+  /** Runs `action`, answering a `DomainError` with its own status. */
+  async function domainAnswer(reply: FastifyReply, action: () => Promise<unknown>): Promise<unknown> {
+    try {
+      return await action();
+    } catch (err) {
+      if (err instanceof DomainError) return reply.code(err.status).send({ error: err.message });
+      throw err;
+    }
+  }
+
+  /** 202: the project is where it was, and `pendingMove` says how its next address is doing. */
+  function waitingAnswer(reply: FastifyReply, id: number): unknown {
+    const project = app.db.select().from(projects).where(eq(projects.id, id)).get();
+    return project ? reply.code(202).send({ project: toPublicProject(app.db, project) }) : reply.code(404).send({ error: 'project not found' });
+  }
+
+  /** Tries a waiting move again: its certificate when that failed, else the move. */
+  app.post('/api/projects/:id/subdomain/retry', async (request, reply) => {
+    if (!requireRole(request, reply, 'admin')) return;
+    const params = projectIdParamsSchema.safeParse(request.params);
+    if (!params.success) return reply.code(404).send({ error: 'project not found' });
+    return domainAnswer(reply, async () => {
+      await app.domains.retryMove(params.data.id);
+      return waitingAnswer(reply, params.data.id);
+    });
+  });
+
+  app.delete('/api/projects/:id/subdomain/pending', async (request, reply) => {
+    if (!requireRole(request, reply, 'admin')) return;
+    const params = projectIdParamsSchema.safeParse(request.params);
+    if (!params.success) return reply.code(404).send({ error: 'project not found' });
+    return domainAnswer(reply, async () => {
+      app.domains.cancelMove(params.data.id);
+      const project = app.db.select().from(projects).where(eq(projects.id, params.data.id)).get()!;
+      recordAudit(app.db, { ...getActor(app.db, request.session.get('userId')), action: 'project.subdomain.cancel', targetType: 'project', targetName: project.slug });
+      return { project: toPublicProject(app.db, project) };
+    });
   });
 
   app.delete('/api/projects/:id', async (request, reply) => {
@@ -879,6 +933,9 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
 
     if (domainsOf(app.db, id).some((domain) => domain.status === 'pending')) {
       return reply.code(409).send({ error: 'one of its domains is being set up; wait for it to finish, then delete the project' });
+    }
+    if (app.domains.isMoving(id)) {
+      return reply.code(409).send({ error: 'this project is being moved right now; wait for it to finish, then delete it' });
     }
 
     const actor = getActor(app.db, request.session.get('userId'));

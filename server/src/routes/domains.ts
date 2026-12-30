@@ -10,6 +10,7 @@ import {
   domainsOf,
   mainBaseDomain,
   mainHost,
+  pendingMove,
   projectBaseDomain,
   type BaseDomainRow,
   type ProjectRow,
@@ -129,7 +130,7 @@ export async function domainRoutes(app: FastifyInstance): Promise<void> {
     return {
       serverIp: getSetting<string>(app.db, 'server_ip'),
       main: mainHost(app.db, project),
-      builtIn: { host: builtInHost(app.db, project), baseDomain: projectBaseDomain(app.db, project), mode: project.defaultDomainMode },
+      builtIn: { host: builtInHost(app.db, project), baseDomain: projectBaseDomain(app.db, project), mode: project.defaultDomainMode, pending: pendingMove(app.db, project) },
       domains: rows.map((row, i) => ({ ...row, certExpiresAt: ends[i] ?? null, sharedCert: coveringCert(app.db, row.host) })),
     };
   }

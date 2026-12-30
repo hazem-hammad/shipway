@@ -120,6 +120,12 @@ export const projects = sqliteTable('projects', {
   /** Which base domain the built-in address is under. `NULL` is the main one (`base_domain` in
    * settings), so projects that predate `base_domains` keep their address. */
   baseDomainId: integer('base_domain_id').references(() => baseDomains.id, { onDelete: 'restrict' }),
+  /** The built-in address the project is waiting to move to, while the certificate of its base domain is
+   * being made (`services/domains.ts`). `pendingBaseDomainId` is `NULL` when there is none, and
+   * `pendingMoveError` says why the move itself failed; a failed certificate is on the base domain. */
+  pendingSubdomain: text('pending_subdomain'),
+  pendingBaseDomainId: integer('pending_base_domain_id').references(() => baseDomains.id, { onDelete: 'set null' }),
+  pendingMoveError: text('pending_move_error'),
   /** `redirect` sends visitors of the built-in address to the project's main custom domain. */
   defaultDomainMode: text('default_domain_mode', { enum: ['serve', 'redirect'] }).notNull().default('serve'),
   /** Read through `lib/projectoptions.ts`, which fills in every default. */

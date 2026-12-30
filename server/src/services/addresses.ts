@@ -7,7 +7,7 @@ import { and, eq } from 'drizzle-orm';
 import type { ShipwayDb } from '../db/index.js';
 import { baseDomains, projectDomains, projects } from '../db/schema.js';
 import { getSetting } from '../db/settings.js';
-import { projectDomain } from '../lib/domain.js';
+import { RESERVED_SLUGS, projectDomain } from '../lib/domain.js';
 import type { SecretBox } from '../lib/secretbox.js';
 import type { DnsClient } from './cloudflare.js';
 
@@ -17,6 +17,22 @@ export type ProjectDomainRow = typeof projectDomains.$inferSelect;
 
 /** Names of the main domain that Shipway's own pages are served at. */
 const OWN_LABELS = ['ship', 'mail'];
+
+/** Whether `host` is one of `labels` on the main domain, or anything under one. */
+function isUnder(db: ShipwayDb, host: string, labels: readonly string[]): boolean {
+  const main = mainBaseDomain(db);
+  return main !== null && labels.some((label) => host === `${label}.${main}` || host.endsWith(`.${label}.${main}`));
+}
+
+/** Whether a project may not have `host` as its built-in address, because Shipway keeps the name. */
+export function isReservedHost(db: ShipwayDb, host: string): boolean {
+  return isUnder(db, host, RESERVED_SLUGS);
+}
+
+/** Whether `host` belongs to Shipway's own pages. */
+export function isOwnHost(db: ShipwayDb, host: string): boolean {
+  return isUnder(db, host, OWN_LABELS);
+}
 
 export function mainBaseDomain(db: ShipwayDb): string | null {
   return getSetting<string>(db, 'base_domain')?.trim() || null;
@@ -53,16 +69,34 @@ export function mainHost(db: ShipwayDb, project: Pick<ProjectRow, 'id' | 'slug' 
   return mainDomainOf(db, project.id)?.host ?? builtInHost(db, project);
 }
 
+/** Where a project is waiting to move to, and how that is going. */
+export interface PendingMove {
+  host: string;
+  /** `certificate`: it is being made. `moving`: it is there, and the project follows. */
+  status: 'certificate' | 'moving' | 'failed';
+  error: string | null;
+}
+
+export function pendingMove(db: ShipwayDb, project: Pick<ProjectRow, 'pendingSubdomain' | 'pendingBaseDomainId' | 'pendingMoveError'>): PendingMove | null {
+  const base = project.pendingBaseDomainId === null ? null : baseDomainRow(db, project.pendingBaseDomainId);
+  if (!base || project.pendingSubdomain === null) return null;
+  const error = base.status === 'failed' ? (base.error ?? 'The certificate could not be made.') : base.status === 'active' ? project.pendingMoveError : null;
+  return {
+    host: `${project.pendingSubdomain}.${base.name}`,
+    status: error !== null ? 'failed' : base.status === 'pending' ? 'certificate' : 'moving',
+    error,
+  };
+}
+
 /** Who already answers on `host`, in words for an error message, or `null` when it is free. */
 export function hostTakenBy(db: ShipwayDb, host: string, exceptProjectId?: number): string | null {
-  const main = mainBaseDomain(db);
-  if (main !== null && OWN_LABELS.some((label) => host === `${label}.${main}`)) return "Shipway's own pages";
+  if (isOwnHost(db, host)) return "Shipway's own pages";
 
   const other = db
     .select()
     .from(projects)
     .all()
-    .find((project) => project.id !== exceptProjectId && builtInHost(db, project) === host);
+    .find((project) => project.id !== exceptProjectId && (builtInHost(db, project) === host || pendingMove(db, project)?.host === host));
   if (other) return `the project ${other.name}`;
 
   const custom = db.select().from(projectDomains).where(eq(projectDomains.host, host)).get();

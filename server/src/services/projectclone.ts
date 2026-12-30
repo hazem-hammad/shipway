@@ -192,8 +192,9 @@ export function rewriteEnvValues(envText: string, replacements: Map<string, stri
  */
 export function rewriteEnvDomain(envText: string, fromDomain: string, toDomain: string): string {
   if (fromDomain === toDomain) return envText;
-  // Never in the middle of a longer name: `shop.example.com` is not part of `myshop.example.com`.
-  return envText.replace(new RegExp(`(?<![A-Za-z0-9-])${escapeRegExp(fromDomain)}(?![A-Za-z0-9-])`, 'g'), () => toDomain);
+  // Never in the middle of a longer name: `shop.example.com` is not part of `myshop.example.com`, and
+  // `api.shop.example.com` is another project's address. `.shop.example.com` (a cookie domain) moves.
+  return envText.replace(new RegExp(`(?<![A-Za-z0-9-]|[A-Za-z0-9-]\\.)${escapeRegExp(fromDomain)}(?![A-Za-z0-9-])`, 'g'), () => toDomain);
 }
 
 function escapeRegExp(value: string): string {
@@ -489,7 +490,8 @@ export async function cloneProject(deps: CloneDeps, sourceId: number, input: Clo
   // still held by a project that has moved to another subdomain (see `resolveNewProjectAddress`).
   const address = resolveNewProjectAddress(
     input.slug,
-    deps.db.select({ slug: projects.slug, subdomain: projects.subdomain }).from(projects).all(),
+    deps.db.select({ slug: projects.slug, subdomain: projects.subdomain, baseDomainId: projects.baseDomainId }).from(projects).all(),
+    (other) => other.baseDomainId === source.baseDomainId,
   );
   if (!address) {
     throw new CloneError('slug', 'subdomain already in use');
