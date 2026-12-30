@@ -9,8 +9,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, ExternalLink } from 'lucide-react';
 import { ApiError, deployProject, type Project } from '../../api';
 import { useDeployments, useProject } from '../../hooks';
+import { AddressMoveNotice, isTemporaryAddress } from '../../components/AddressMove';
 import { RuntimeStatus } from '../../components/status';
-import { BranchLabel, Button, buttonClasses, EmptyState, ICON_STROKE, Skeleton, TAB_STRIP, tabClasses } from '../../components/ui';
+import { Badge, BranchLabel, Button, buttonClasses, EmptyState, ICON_STROKE, Skeleton, TAB_STRIP, tabClasses } from '../../components/ui';
 import { projectHost } from '../../../../server/src/lib/domain.js';
 import { MaintenanceBadge } from './Options';
 import { repoOf } from './repo';
@@ -90,6 +91,9 @@ export default function ProjectLayout() {
 
       <Header project={project} deploying={deploying} onDeploy={() => void handleDeploy()} />
 
+      {/* The Domains tab says it itself, with the buttons to retry or cancel. */}
+      {current?.section.group !== 'domains' && <AddressMoveNotice project={project} />}
+
       {project.previewOf && (
         <p className="mt-3 text-sm text-soft">
           A preview of a pull request. Its settings are on{' '}
@@ -130,14 +134,17 @@ function Header({ project, deploying, onDeploy }: { project: Project; deploying:
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-soft">
           {project.domain ? (
-            <a
-              href={`https://${project.domain}`}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="rounded font-medium break-all text-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              {project.domain}
-            </a>
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <a
+                href={`https://${project.domain}`}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="rounded font-medium break-all text-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                {project.domain}
+              </a>
+              {isTemporaryAddress(project) && <Badge>Temporary</Badge>}
+            </span>
           ) : (
             <span>{projectHost(project)}</span>
           )}

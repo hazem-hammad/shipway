@@ -27,6 +27,7 @@ import {
   type ProjectType,
 } from '../api';
 import { useDeploymentHistory, useFolders, useIsAdmin, useProjects } from '../hooks';
+import { AddressMoveLine } from '../components/AddressMove';
 import { CARD_GRID, CardsSkeleton, FolderCard, ProjectCard } from '../components/ProjectCard';
 import { DeployStatus, isDown, RuntimeStatus } from '../components/status';
 import { formatRelativeTime } from '../lib/format';
@@ -979,6 +980,7 @@ function ProjectRow({
         ) : (
           <span className="block truncate text-xs text-soft">{project.slug}</span>
         )}
+        <AddressMoveLine project={project} />
         {/* Both columns are hidden on a phone, so what they say is here. */}
         <span className="mt-1 flex flex-col gap-0.5 sm:hidden">
           <RuntimeStatus runtime={project.runtime} />

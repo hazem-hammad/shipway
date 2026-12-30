@@ -138,6 +138,11 @@ export function useServerHealth(): UseQueryResult<{ status: string }> {
   });
 }
 
+/** Whether the project is on its way to a new address. One that failed waits for somebody. */
+function isMoving(project: Project | undefined): boolean {
+  return project?.pendingMove != null && project.pendingMove.status !== 'failed';
+}
+
 /** Base domain, ACME email, etc. — used to render each project's `<slug>.<base_domain>` link. */
 export function useSettings(): UseQueryResult<Settings> {
   return useQuery({ queryKey: ['settings'], queryFn: fetchSettings });
@@ -145,14 +150,14 @@ export function useSettings(): UseQueryResult<Settings> {
 
 /**
  * The projects table (DESIGN.md). Polls every 10s while any row's last deployment is queued or
- * running, and every 30s once everything has settled, since an app can stop at any time.
+ * running or its address is changing, and every 30s once everything has settled, since an app can stop at any time.
  */
 export function useProjects(): UseQueryResult<ProjectListItem[]> {
   return useQuery({
     queryKey: ['projects'],
     queryFn: fetchProjects,
     refetchInterval: (query) =>
-      query.state.data?.some((project) => isPendingDeploymentStatus(project.lastDeployment?.status)) ? 10_000 : 30_000,
+      query.state.data?.some((project) => isPendingDeploymentStatus(project.lastDeployment?.status) || isMoving(project)) ? 10_000 : 30_000,
   });
 }
 
@@ -242,9 +247,10 @@ export function useGithubDirs(repo: string | null, branch: string | null): UseQu
 
 // ---- Project detail ----
 
-/** Polled for its runtime: an app can stop, or come back, while its page is open. */
+/** Polled for its runtime: an app can stop, or come back, while its page is open. Often while it waits
+ * for a new address, which takes about a minute. */
 export function useProject(id: number): UseQueryResult<Project> {
-  return useQuery({ queryKey: ['project', id], queryFn: () => fetchProject(id), refetchInterval: 30_000 });
+  return useQuery({ queryKey: ['project', id], queryFn: () => fetchProject(id), refetchInterval: (query) => (isMoving(query.state.data) ? 3_000 : 30_000) });
 }
 
 export function useProjectEnv(id: number): UseQueryResult<{ content: string }> {

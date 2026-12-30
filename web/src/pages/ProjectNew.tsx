@@ -413,7 +413,7 @@ function sleep(ms: number): Promise<void> {
  * A genuine DNS failure never reaches here: it fails project creation with a 502 instead.
  */
 function dnsStepDetail(host: string, dns: DnsOutcome, next: string | null): string {
-  if (next !== null) return `At ${host} for now. It moves to ${next} when that has its certificate`;
+  if (next !== null) return `Setting up ${next}. Until it is ready, the project is at ${host}, a temporary address`;
   if (!dns.attempted) return `Skipped the DNS record for ${host} — Cloudflare isn't connected`;
   if (dns.existed) return `${host} already pointed here`;
   return `Pointed ${host} at this server`;
@@ -2342,7 +2342,7 @@ function ProjectNameCard({
   const slugHint =
     parentHost === null || parentHost === mainDomain || otherBases.some((base) => base.name === parentHost)
       ? 'Lowercase letters, numbers and hyphens. A dot works too, such as shop.staging.'
-      : `Needs a certificate for *.${parentHost}, about a minute. Until then the project is at an address without the dot.`;
+      : `Needs a certificate for *.${parentHost}, which takes about a minute. Until then the project gets a temporary address without the dot, then moves to this one by itself.`;
 
   return (
     <Card>

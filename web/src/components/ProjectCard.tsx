@@ -7,6 +7,7 @@ import { Link } from 'wouter';
 import { Folder as FolderIcon } from 'lucide-react';
 import { isPendingDeploymentStatus, type DeploymentHistoryItem, type DeploymentStatus, type ProjectListItem } from '../api';
 import { formatRelativeTime } from '../lib/format';
+import { AddressMoveLine } from './AddressMove';
 import { isDown, StatePill } from './status';
 import { BranchLabel, ICON_STROKE, Skeleton, StatusDot, type StatusDotStatus } from './ui';
 
@@ -77,6 +78,7 @@ export function ProjectCard({ project, history, actions }: { project: ProjectLis
         </div>
         <StatePill project={project} />
       </div>
+      <AddressMoveLine project={project} className="mt-2" />
       <div className="mt-4.5">{history ? <Bars history={history.filter((item) => item.projectId === project.id)} /> : <div className="h-9" />}</div>
       <div className="mt-3.5 flex min-h-8 items-center justify-between gap-3 text-sm text-soft">
         <BranchLabel branch={project.branch} className="min-w-0" />
