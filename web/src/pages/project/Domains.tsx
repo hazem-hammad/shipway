@@ -2,17 +2,20 @@
  * Domains: every address the project answers on. Its built-in one is under a base domain; the
  * others are its own, each with a DNS record and a certificate that Shipway sets up.
  */
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Plus } from 'lucide-react';
 import {
   addProjectDomain,
+  cancelPendingMove,
   changeBuiltInDomain,
   changeProjectDomain,
   removeProjectDomain,
+  retryPendingMove,
   retryProjectDomain,
   updateProjectSubdomain,
   type DomainMode,
+  type PendingMove,
   type Project,
   type ProjectDomain,
   type ProjectDomains,
@@ -21,8 +24,7 @@ import {
 import { useBaseDomains, useIsAdmin, useProject, useProjectDomains } from '../../hooks';
 import { certNote, DomainStatusBadge } from '../../components/DomainStatus';
 import { Badge, Button, Card, CardHeader, Checkbox, Chip, CopyRow, Field, ICON_STROKE, Input, ReadOnlyNotice, Select, Skeleton } from '../../components/ui';
-import { SLUG_RE } from '../../lib/slug';
-import { projectHost } from '../../../../server/src/lib/domain.js';
+import { addressProblem, projectHost, splitAddress } from '../../../../server/src/lib/domain.js';
 import { errorMessage, provisionErrorOf, type ProvisionError } from './form';
 
 /** Every query that shows a project's address, for after one has changed. */
@@ -65,7 +67,7 @@ export default function DomainsTab({ projectId }: { projectId: number }) {
         </Card>
       )}
       <AddressesCard project={project} data={domainsQuery.data} onChanged={refresh} />
-      <BuiltInCard key={`built-in-${String(project.id)}`} project={project} onSaved={refresh} />
+      <BuiltInCard key={`built-in-${String(project.id)}`} project={project} host={domainsQuery.data.builtIn.host} pending={domainsQuery.data.builtIn.pending} onSaved={refresh} />
     </div>
   );
 }
@@ -369,17 +371,29 @@ export function AddDomainForm({
  * instead of the card silently going clean. The project's slug is deliberately NOT what changes:
  * it stays the internal name of the app directory, the units and the logs.
  */
-function BuiltInCard({ project, onSaved }: { project: Project; onSaved: () => void }) {
+function BuiltInCard({
+  project,
+  host,
+  pending,
+  onSaved,
+}: {
+  project: Project;
+  host: string | null;
+  pending: PendingMove | null;
+  onSaved: () => void;
+}) {
   const basesQuery = useBaseDomains();
   const main = basesQuery.data?.main?.name ?? null;
   const others = (basesQuery.data?.others ?? []).filter((base) => base.status === 'active' || base.id === project.baseDomainId);
   const currentBase = project.builtInDomain?.replace(/^[^.]+\./, '') ?? null;
-  const [baseId, setBaseId] = useState(project.baseDomainId);
+  /** What was typed, until it is saved. */
+  const [draft, setDraft] = useState<{ subdomain: string; baseId: number | null } | null>(null);
+  const baseId = draft ? draft.baseId : project.baseDomainId;
   const baseDomain = baseId === project.baseDomainId ? currentBase : baseId === null ? main : (others.find((base) => base.id === baseId)?.name ?? null);
   const canEdit = useIsAdmin();
 
   const current = projectHost(project);
-  const [subdomain, setSubdomain] = useState(current);
+  const subdomain = draft?.subdomain ?? current;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [provisionError, setProvisionError] = useState<ProvisionError | null>(null);
@@ -387,8 +401,26 @@ function BuiltInCard({ project, onSaved }: { project: Project; onSaved: () => vo
 
   const trimmed = subdomain.trim();
   const changed = trimmed !== current || baseId !== project.baseDomainId;
-  const valid = SLUG_RE.test(trimmed);
-  const shapeError = trimmed !== '' && !valid ? 'Lowercase letters, numbers and hyphens only.' : null;
+  const problem = trimmed === '' ? null : addressProblem(trimmed);
+  const valid = trimmed !== '' && problem === null;
+  // `klk.staging` needs a certificate of its own kind, for everything under `staging`.
+  const parent = valid && baseDomain ? splitAddress(trimmed).parent : null;
+  const parentHost = parent === null ? null : `${parent}.${baseDomain ?? ''}`;
+  const needsCertificate = parentHost !== null && parentHost !== main && !others.some((base) => base.name === parentHost && base.status === 'active');
+
+  // A move that waits for its certificate happens on the server: notice when it has.
+  const waitedFor = useRef<string | null>(null);
+  const [arrived, setArrived] = useState<string | null>(null);
+  useEffect(() => {
+    if (pending) {
+      waitedFor.current = pending.host;
+      setArrived(null);
+    } else if (waitedFor.current !== null) {
+      if (host === waitedFor.current) setArrived(host);
+      waitedFor.current = null;
+      onSaved();
+    }
+  }, [pending, host, onSaved]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -396,12 +428,13 @@ function BuiltInCard({ project, onSaved }: { project: Project; onSaved: () => vo
     setError(null);
     setProvisionError(null);
     setResult(null);
+    setArrived(null);
     try {
       // `null` when it is being moved back to the slug — the server stores the default rather than a
       // redundant copy of the slug, and sends back the row it settled on either way.
       const response = await updateProjectSubdomain(project.id, trimmed === project.slug ? null : trimmed, baseId);
-      setResult(response);
-      setSubdomain(projectHost(response.project));
+      setResult(response.move ? response : null);
+      setDraft(null);
       onSaved();
     } catch (err) {
       const provision = provisionErrorOf(err);
@@ -423,13 +456,13 @@ function BuiltInCard({ project, onSaved }: { project: Project; onSaved: () => vo
         <Field
           label="Subdomain"
           hint={baseDomain ? (valid ? `${trimmed}.${baseDomain}` : `<subdomain>.${baseDomain}`) : 'Set a base domain in Settings > General first.'}
-          error={shapeError ?? undefined}
+          error={problem ?? undefined}
         >
-          <Input mono required disabled={!canEdit} value={subdomain} onChange={(event) => setSubdomain(event.target.value)} />
+          <Input mono required disabled={!canEdit} value={subdomain} onChange={(event) => setDraft({ subdomain: event.target.value, baseId })} />
         </Field>
         {others.length > 0 && main !== null && (
           <Field label="Domain">
-            <Select mono disabled={!canEdit} value={String(baseId ?? '')} onChange={(event) => setBaseId(event.target.value === '' ? null : Number(event.target.value))}>
+            <Select mono disabled={!canEdit} value={String(baseId ?? '')} onChange={(event) => setDraft({ subdomain, baseId: event.target.value === '' ? null : Number(event.target.value) })}>
               <option value="">{main}</option>
               {others.map((base) => (
                 <option key={base.id} value={base.id}>
@@ -444,6 +477,15 @@ function BuiltInCard({ project, onSaved }: { project: Project; onSaved: () => vo
           <div className="rounded-xl bg-surface-2 px-4 py-3 text-sm text-soft">
             <p className="text-ink">Saving will:</p>
             <ul className="mt-2 flex flex-col gap-1.5">
+              {needsCertificate && (
+                <li className="flex gap-2">
+                  <span aria-hidden>&bull;</span>
+                  <span>
+                    Get a certificate for <Chip>{`*.${parentHost}`}</Chip> first, about a minute. The project stays at its old address until it is there. Later addresses under{' '}
+                    {parentHost} share it.
+                  </span>
+                </li>
+              )}
               <li className="flex gap-2">
                 <span aria-hidden>&bull;</span>
                 <span>
@@ -467,6 +509,15 @@ function BuiltInCard({ project, onSaved }: { project: Project; onSaved: () => vo
         )}
 
         {result && <MoveSummary result={result} />}
+        {pending && <PendingMoveNotice key={pending.host} project={project} pending={pending} onChanged={onSaved} />}
+        {arrived && !pending && (
+          <p role="status" className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 px-4 py-3 text-sm text-soft">
+            <Badge tone="ok">Moved</Badge>
+            <span>
+              Now serving <Chip>{arrived}</Chip>. DNS can take a few minutes to propagate.
+            </span>
+          </p>
+        )}
 
         {error && (
           <p role="alert" className="text-sm text-danger">
@@ -492,6 +543,67 @@ function BuiltInCard({ project, onSaved }: { project: Project; onSaved: () => vo
         )}
       </form>
     </Card>
+  );
+}
+
+/** A move that waits for its certificate: what is happening, or why it stopped. */
+function PendingMoveNotice({ project, pending, onChanged }: { project: Project; pending: PendingMove; onChanged: () => void }) {
+  const canEdit = useIsAdmin();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const failed = pending.status === 'failed';
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err, 'That did not work. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl bg-surface-2 px-4 py-3 text-sm text-soft">
+      <div role="status" className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {failed ? <Badge tone="danger">Not moved</Badge> : <Badge>Setting up</Badge>}
+          <Chip>{pending.host}</Chip>
+        </div>
+        {failed ? (
+          <p className="break-words text-danger">{pending.error}</p>
+        ) : (
+          <p>
+            {pending.status === 'certificate' ? 'Getting its certificate. This takes about a minute, and the project then moves by itself.' : 'The certificate is ready. Moving the project now.'}
+          </p>
+        )}
+        {project.builtInDomain && (
+          <p>
+            The project is still at <Chip>{project.builtInDomain}</Chip>.
+          </p>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-danger">
+          {error}
+        </p>
+      )}
+      {canEdit && pending.status !== 'moving' && (
+        <div className="flex items-center gap-2">
+          {failed && (
+            <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(() => retryPendingMove(project.id))}>
+              Retry
+            </Button>
+          )}
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(() => cancelPendingMove(project.id))}>
+            Cancel the move
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 

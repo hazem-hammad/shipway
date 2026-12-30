@@ -239,6 +239,8 @@ const ACTION_SENTENCES: Record<string, (row: AuditEvent) => string> = {
       ? `${row.actorName} moved ${row.targetName} from ${from} to ${to}`
       : `${row.actorName} moved ${row.targetName} to another subdomain`;
   },
+  'project.subdomain.request': (row) => `${row.actorName} asked to move ${row.targetName} to ${metaStr(row.meta, 'to') ?? 'another subdomain'}, once it has a certificate`,
+  'project.subdomain.cancel': (row) => `${row.actorName} canceled the move of ${row.targetName}`,
   'project.delete': (row) => `${row.actorName} deleted project ${row.targetName}`,
   'project.env.update': (row) => `${row.actorName} updated the environment variables for ${row.targetName}`,
   'project.smtp.update': (row) => `${row.actorName} updated the email settings for ${row.targetName}`,

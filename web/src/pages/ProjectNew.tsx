@@ -101,7 +101,8 @@ import {
   Textarea,
   buttonClasses,
 } from '../components/ui';
-import { slugify, SLUG_RE } from '../lib/slug';
+import { slugify } from '../lib/slug';
+import { addressProblem, splitAddress } from '../../../server/src/lib/domain.js';
 import { isDbCapable } from '../lib/database';
 import { SMTP_OPTIONS, managedMailVars, smtpOptionLabel } from '../lib/smtp';
 import { SES_DEFAULT_REGION, SES_REGIONS, SES_SMTP_PORT, sesSmtpHost } from '../lib/ses';
@@ -242,7 +243,7 @@ function connectionLabel(connection: DbConnection): string {
  * result is trimmed to the 32 characters that regex allows.
  */
 function dbNameFromSlug(slug: string): string {
-  const candidate = slug.replace(/-/g, '_').replace(/[^a-z0-9_]/g, '').replace(/^[^a-z]+/, '');
+  const candidate = slug.replace(/[-.]/g, '_').replace(/[^a-z0-9_]/g, '').replace(/^[^a-z]+/, '');
   return candidate.slice(0, 32);
 }
 
@@ -410,8 +411,8 @@ function sleep(ms: number): Promise<void> {
  * the form before submitting (see `createAnyway`), so it is stated plainly rather than dressed up.
  * A genuine DNS failure never reaches here: it fails project creation with a 502 instead.
  */
-function dnsStepDetail(slug: string, baseDomain: string, dns: DnsOutcome): string {
-  const host = `${slug}.${baseDomain}`;
+function dnsStepDetail(host: string, dns: DnsOutcome, next: string | null): string {
+  if (next !== null) return `At ${host} for now. It moves to ${next} when that has its certificate`;
   if (!dns.attempted) return `Skipped the DNS record for ${host} — Cloudflare isn't connected`;
   if (dns.existed) return `${host} already pointed here`;
   return `Pointed ${host} at this server`;
@@ -820,8 +821,7 @@ export default function ProjectNewPage() {
     setStep('configure');
   }
 
-  const slugFormatError =
-    slug !== '' && !SLUG_RE.test(slug) ? 'Lowercase letters, numbers, and hyphens only. No leading or trailing hyphen.' : null;
+  const slugFormatError = slug === '' ? null : addressProblem(slug);
   const slugError = slugApiError ?? slugFormatError ?? undefined;
 
   const branch = source?.branch ?? '';
@@ -829,7 +829,7 @@ export default function ProjectNewPage() {
     source !== null &&
     name.trim() !== '' &&
     slug !== '' &&
-    SLUG_RE.test(slug) &&
+    slugFormatError === null &&
     branch.trim() !== '' &&
     publicDirIssue === null &&
     mailIssue === null &&
@@ -948,7 +948,7 @@ export default function ProjectNewPage() {
       // padding is at the end, once.
       completeStep('project');
       await sleep(PREP_BEAT_MS);
-      completeStep('dns', 'done', dnsStepDetail(slug, baseDomain, project.dns));
+      completeStep('dns', 'done', dnsStepDetail(project.builtInDomain ?? `${slug}.${baseDomain}`, project.dns, project.pendingMove?.host ?? null));
       if (type === 'php') {
         await sleep(PREP_BEAT_MS);
         completeStep('jobs');
@@ -1078,7 +1078,8 @@ export default function ProjectNewPage() {
     } catch (err) {
       setPrep(null);
       if (err instanceof ApiError && err.status === 409) {
-        setSlugApiError(err.message === 'this name is reserved' ? 'This name is reserved.' : 'This subdomain is already in use.');
+        const taken = /already (in use|used by)/.test(err.message);
+        setSlugApiError(taken ? 'This subdomain is already in use.' : `${err.message.charAt(0).toUpperCase()}${err.message.slice(1)}.`);
       } else if (err instanceof ApiError && err.status === 502) {
         const payload = err.body as { step?: string; detail?: string } | undefined;
         setProvisionError({ step: payload?.step ?? 'unknown', detail: payload?.detail ?? err.message });
@@ -2331,6 +2332,13 @@ function ProjectNameCard({
   baseDomainId: number | null;
   onBaseDomainChange: (id: number | null) => void;
 }) {
+  const { parent } = splitAddress(slug);
+  const parentHost = parent === null ? null : `${parent}.${otherBases.find((base) => base.id === baseDomainId)?.name ?? mainDomain}`;
+  const slugHint =
+    parentHost === null || parentHost === mainDomain || otherBases.some((base) => base.name === parentHost)
+      ? 'Lowercase letters, numbers and hyphens. A dot works too, such as shop.staging.'
+      : `Needs a certificate for *.${parentHost}, about a minute. Until then the project is at an address without the dot.`;
+
   return (
     <Card>
       <CardHeader title="Project name" description="Used for the subdomain and process names." />
@@ -2338,7 +2346,7 @@ function ProjectNameCard({
         <Field label="Name">
           <Input required value={name} onChange={(event) => onNameChange(event.target.value)} />
         </Field>
-        <Field label="Subdomain" hint={slugError ? undefined : 'Lowercase letters, numbers, and hyphens.'} error={slugError}>
+        <Field label="Subdomain" hint={slugHint} error={slugError}>
           <Input mono required value={slug} onChange={(event) => onSlugChange(event.target.value)} />
         </Field>
         {otherBases.length > 0 && (

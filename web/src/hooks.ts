@@ -355,7 +355,11 @@ export function useProjectDomains(projectId: number): UseQueryResult<ProjectDoma
   return useQuery({
     queryKey: ['project-domains', projectId],
     queryFn: () => fetchProjectDomains(projectId),
-    refetchInterval: (query) => (query.state.data?.domains.some((domain) => domain.status === 'pending') ? 3_000 : false),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      const moving = data?.builtIn.pending != null && data.builtIn.pending.status !== 'failed';
+      return moving || data?.domains.some((domain) => domain.status === 'pending') ? 3_000 : false;
+    },
   });
 }
 

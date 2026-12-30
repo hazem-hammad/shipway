@@ -362,6 +362,8 @@ export interface Project {
   /** The address to show and link to; `null` until the main domain is set. */
   domain: string | null;
   builtInDomain: string | null;
+  /** The built-in address it moves to when that one has a certificate. */
+  pendingMove: PendingMove | null;
   /** Absent when the server does not know; the pages then show nothing for it. */
   runtime?: ProjectRuntime;
   /** The project this one is a pull request's preview of. */
@@ -508,6 +510,13 @@ export function deleteFolder(id: number): Promise<void> {
   return apiFetch<void>(`/api/folders/${String(id)}`, { method: 'DELETE' });
 }
 
+export interface PendingMove {
+  host: string;
+  /** `certificate`: it is being made. `moving`: it is there, and the project follows. */
+  status: 'certificate' | 'moving' | 'failed';
+  error: string | null;
+}
+
 /** What moving a project to another subdomain did on the host — the DNS side of
  * `PATCH /api/projects/:id/subdomain`. */
 export interface SubdomainMove {
@@ -533,10 +542,19 @@ export interface SubdomainUpdateResponse {
 
 /**
  * Moves the project to `subdomain` — DNS record, nginx vhost and the domain in its env all follow.
- * `null` moves it back to its slug. The slug itself never changes.
+ * `null` moves it back to its slug. The slug itself never changes. There is no `move` in the answer
+ * when the address (`klk.staging`) needs a certificate first: the project then has a `pendingMove`.
  */
-export function updateProjectSubdomain(id: number, subdomain: string | null, baseDomainId: number | null): Promise<SubdomainUpdateResponse> {
-  return apiFetch<SubdomainUpdateResponse>(`/api/projects/${String(id)}/subdomain`, { method: 'PATCH', body: { subdomain, baseDomainId } });
+export function updateProjectSubdomain(id: number, subdomain: string | null, baseDomainId: number | null): Promise<SubdomainUpdateResponse | { project: Project; move?: undefined }> {
+  return apiFetch(`/api/projects/${String(id)}/subdomain`, { method: 'PATCH', body: { subdomain, baseDomainId } });
+}
+
+export function retryPendingMove(id: number): Promise<{ project: Project }> {
+  return apiFetch(`/api/projects/${String(id)}/subdomain/retry`, { method: 'POST' });
+}
+
+export function cancelPendingMove(id: number): Promise<{ project: Project }> {
+  return apiFetch(`/api/projects/${String(id)}/subdomain/pending`, { method: 'DELETE' });
 }
 
 /** A database the project owned that could NOT be dropped — it is still on the engine and needs
@@ -1410,7 +1428,7 @@ export interface ProjectDomain {
 export interface ProjectDomains {
   serverIp: string | null;
   main: string | null;
-  builtIn: { host: string | null; baseDomain: string | null; mode: DomainMode };
+  builtIn: { host: string | null; baseDomain: string | null; mode: DomainMode; pending: PendingMove | null };
   domains: ProjectDomain[];
 }
 
