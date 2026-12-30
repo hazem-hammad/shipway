@@ -108,6 +108,14 @@ The domain given to the installer is the **main domain**: the dashboard is at `s
 
 **Another base domain** (Settings > Domains). The domain must be on Cloudflare. If the main Cloudflare token cannot reach it, give a token that can (Zone:Read and DNS:Edit on that zone). Shipway gets a certificate for `<domain>` and `*.<domain>`; the domain can be chosen for projects once it says "Working". Removing one is refused while projects are on it.
 
+**An address with dots** (`klk.staging` on `intcore.dev`). A wildcard certificate covers one label, so `*.intcore.dev` is no use for `klk.staging.intcore.dev`. When an admin asks for such an address, on a project's Domains tab or in New Project, Shipway adds `staging.intcore.dev` as a base domain by itself, with the Cloudflare access of the domain it is under, and gets `*.staging.intcore.dev` for it. The project stays where it is until the certificate is there, then moves. A failure is shown on the Domains tab with a Retry.
+
+- An address has at most three parts, and the names Shipway keeps on the main domain (`ship`, `mail`, `www`, `api` and a few more) are refused, with everything under them.
+- Every new parent takes one certificate, and Let's Encrypt gives 50 new ones a week for a registered domain. Use a few parents (`staging`, `qa`), not one per project.
+- The parent stays in Settings > Domains after its last project leaves, ready for the next. Remove it there.
+- Records are made DNS-only. Leave them so: Cloudflare's free certificate also covers one label, and a proxied `klk.staging` would not open.
+- Once a record exists under `staging.intcore.dev`, a `*.intcore.dev` wildcard record no longer answers for `staging.intcore.dev` itself. Shipway makes a record for each project, so this matters only for a name you use without one.
+
 **A project's own domain** (the project's Domains tab). When its zone is on a Cloudflare account Shipway can reach, the `A` record is made for you. Otherwise add an `A` record with this server's IP at the domain's own DNS provider, then press Retry. The certificate is checked over HTTP, so port 80 must be open and the domain must already point here. A record that points somewhere else is never overwritten.
 
 Certificates are renewed by certbot's own timer. The Domains pages warn when one is close to its end date.
@@ -169,7 +177,7 @@ Every line must say `ok`. If one says `FAIL`, leave the terminal and the preview
 1. Run `update.sh` (or `deploy-local.sh`) as above. The database gets its new tables by itself.
 2. Install the root helper and run the check, as above. The sudo rules do not change for these features, and there is no new package or permanent unit: a command of the terminal or of a preview's build is a transient `shipway-run-<slug>-<id>.service` that systemd removes when it ends.
 3. For previews, give the GitHub App what it did not ask for when it was made: in GitHub, the App's settings > Permissions & events > Repository permissions > **Pull requests: Read-only**, and subscribe to the **Pull request** event. Then accept the new permission on each installation. An App made by this version has both already.
-4. The terminal is off until an admin turns it on in Settings > Instance, and previews until an admin turns them on in a project.
+4. The terminal is off until an admin turns it on, on a project's Terminal page (under Logs) or in Settings > Instance, and previews until an admin turns them on in a project.
 
 ### An existing server getting PHP 7.4
 

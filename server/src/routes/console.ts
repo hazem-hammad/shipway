@@ -3,9 +3,13 @@
  * be opened, and a socket opens it. Refused before the upgrade: a page of another site, which would
  * carry the admin's cookie along with it, and anyone who may not use it.
  */
+import { eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+
 import { currentUserId } from '../lib/apitokens.js';
-import { consoleRefusal } from '../services/console.js';
+import { projects } from '../db/schema.js';
+import { consoleRefusal, whyRefused } from '../services/console.js';
+import { consoleCommands } from '../services/consolecommands.js';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -29,7 +33,10 @@ export async function consoleRoutes(app: FastifyInstance): Promise<void> {
         : 'The terminal opens only from Shipway itself.';
       if (refusal) return reply.code(403).send({ error: refusal });
     },
-    handler: async (request) => ({ refusal: consoleRefusal(app, currentUserId(request), projectId(request)) }),
+    handler: async (request) => {
+      const refused = whyRefused(app, currentUserId(request), projectId(request));
+      return { refusal: refused?.message ?? null, code: refused?.code ?? null };
+    },
     wsHandler: (socket, request) => {
       const session = app.console.start(
         {
@@ -45,5 +52,13 @@ export async function consoleRoutes(app: FastifyInstance): Promise<void> {
       socket.on('close', session.end);
       socket.on('error', session.end);
     },
+  });
+
+  /** Names in the live release the page can suggest commands from. */
+  app.get('/api/projects/:id/console/commands', async (request, reply) => {
+    const refusal = consoleRefusal(app, currentUserId(request), projectId(request));
+    const project = app.db.select().from(projects).where(eq(projects.id, projectId(request))).get();
+    if (refusal || !project) return reply.code(403).send({ error: refusal ?? 'This project does not exist.' });
+    return consoleCommands(app.cfg.appsDir, project);
   });
 }

@@ -36,6 +36,7 @@ import {
   fetchDatabaseCredentials,
   importDatabaseSql,
   injectDatabase,
+  fetchProject,
   putProjectEnv,
   putProjectSmtp,
   MAX_SQL_IMPORT_BYTES,
@@ -1035,7 +1036,11 @@ export default function ProjectNewPage() {
 
       if (envText.trim() !== '') {
         try {
-          await putProjectEnv(project.id, envText);
+          // Written for the address that was asked for. While that one waits for its certificate the env
+          // has to name the address the project is at; the move rewrites it. Asked again, since the
+          // project can have moved while the steps above ran.
+          const { pendingMove, builtInDomain } = project.pendingMove ? await fetchProject(project.id) : project;
+          await putProjectEnv(project.id, pendingMove && builtInDomain ? envText.replaceAll(pendingMove.host, builtInDomain) : envText);
           completeStep('env');
         } catch {
           // Best-effort — the project exists either way; env can still be set from its page.

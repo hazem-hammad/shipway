@@ -3,6 +3,7 @@ import {
   apiFetch,
   fetchAuditConfig,
   fetchConsole,
+  fetchConsoleCommands,
   fetchDatabaseBackups,
   fetchPreviewEnv,
   fetchProjectPreviews,
@@ -46,6 +47,8 @@ import {
   type AuditConfig,
   type BaseDomains,
   type CloudflareVerifyResult,
+  type ConsoleAccess,
+  type ConsoleCommands,
   type CronJobsResponse,
   type DatabaseBackups,
   type DatabaseListItem,
@@ -410,6 +413,10 @@ export function usePreviewEnv(projectId: number): UseQueryResult<{ envText: stri
   return useQuery({ queryKey: ['preview-env', projectId], queryFn: () => fetchPreviewEnv(projectId) });
 }
 
-export function useConsole(projectId: number): UseQueryResult<{ refusal: string | null }> {
+export function useConsole(projectId: number): UseQueryResult<ConsoleAccess> {
   return useQuery({ queryKey: ['console', projectId], queryFn: () => fetchConsole(projectId) });
+}
+
+export function useConsoleCommands(projectId: number): UseQueryResult<ConsoleCommands> {
+  return useQuery({ queryKey: ['console', projectId, 'commands'], queryFn: () => fetchConsoleCommands(projectId) });
 }

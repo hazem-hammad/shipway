@@ -109,6 +109,8 @@ export class DomainService {
   private jobs: Promise<void> = Promise.resolve();
   /** Projects whose DNS record and vhost are being changed right now. */
   private readonly moving = new Set<number>();
+  /** What the last move that waited for a certificate did, for the page that watched it. Not kept over a restart. */
+  private readonly finishedMoves = new Map<number, ProjectMove>();
 
   constructor(private readonly deps: DomainServiceDeps) {}
 
@@ -320,6 +322,12 @@ export class DomainService {
     db.update(projects).set(NO_PENDING_MOVE).where(eq(projects.id, projectId)).run();
   }
 
+  /** What a move that waited did, while the project is still where it took it. */
+  finishedMove(projectId: number, host: string | null): ProjectMove | null {
+    const done = this.finishedMoves.get(projectId);
+    return done?.move.domain === host ? done : null;
+  }
+
   /** Whether the project's DNS record and vhost are being changed right now. */
   isMoving(projectId: number): boolean {
     return this.moving.has(projectId);
@@ -383,7 +391,9 @@ export class DomainService {
     try {
       const takenBy = hostTakenBy(db, host, projectId);
       if (takenBy) throw new Error(`${host} is already used by ${takenBy}`);
-      const { move, envRewritten } = await this.move(projectId, { label, baseDomainId: base.id });
+      const done = await this.move(projectId, { label, baseDomainId: base.id });
+      this.finishedMoves.set(projectId, done);
+      const { move, envRewritten } = done;
       recordAudit(db, {
         actorId: null,
         actorName: 'system',

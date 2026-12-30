@@ -150,6 +150,12 @@
   --color-term-text: #d6e4dc;
   --color-term-stage: #a5b4fc;
   --color-term-err: #f87171;
+  /* The colours a command prints; red is the one above. */
+  --color-term-green: #86efac;
+  --color-term-yellow: #fde047;
+  --color-term-blue: #93c5fd;
+  --color-term-magenta: #f0abfc;
+  --color-term-cyan: #67e8f9;
 
   /* ---- type ---- */
   --font-sans: 'Outfit Variable', ui-sans-serif, system-ui, sans-serif;

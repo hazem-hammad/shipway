@@ -866,7 +866,7 @@ export function Chip({ children }: { children: ReactNode }) {
  * swallowed on purpose: the Clipboard API is unavailable over plain http and can be denied outright,
  * and in either case the value is still on screen to copy by hand — an error toast would add nothing.
  */
-function useCopyAction(value: string): { copied: boolean; copy: () => void } {
+export function useCopyAction(value: string): { copied: boolean; copy: () => void } {
   const [copied, setCopied] = useState(false);
 
   return {

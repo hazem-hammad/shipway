@@ -110,7 +110,11 @@ describe('moving to an address with a dot', () => {
     release();
     await t.idle();
     expect(t.issued()).toEqual(['issueWildcardCert staging.example.dev ops@example.com']);
-    expect(await t.view(id)).toMatchObject({ host: 'klk.staging.example.dev', pending: null });
+    expect(await t.view(id)).toMatchObject({
+      host: 'klk.staging.example.dev',
+      pending: null,
+      finishedMove: { move: { previousDomain: 'klk.example.dev', domain: 'klk.staging.example.dev', created: true, oldRecordRemoved: true }, envRewritten: true },
+    });
     expect(t.vhost('klk')).toContain('server_name klk.staging.example.dev;');
     expect(t.vhost('klk')).toContain('/etc/letsencrypt/live/staging.example.dev/');
     expect([...t.dns.records.entries()]).toEqual([['klk.staging.example.dev', IP]]);

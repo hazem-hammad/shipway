@@ -6,6 +6,7 @@
  * failure there does not roll the release back.
  */
 import { type FormEvent, useState } from 'react';
+import { Link } from 'wouter';
 import { ApiError, patchProject, type Project } from '../../api';
 import { useProject } from '../../hooks';
 import { Button, Card, CardHeader, Skeleton, Textarea } from '../../components/ui';
@@ -116,6 +117,14 @@ function ScriptsForm({ project }: { project: Project }) {
           onChange={(event) => change(setPostDeployScript)(event.target.value)}
         />
       </Card>
+
+      <p className="text-sm text-soft">
+        These run on every deploy. For a command you need only once, use the{' '}
+        <Link href={`/projects/${String(project.id)}/terminal`} className="font-medium text-link hover:underline">
+          Terminal
+        </Link>
+        .
+      </p>
 
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" loading={saving} disabled={!dirty || saving}>

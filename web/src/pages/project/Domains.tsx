@@ -19,7 +19,7 @@ import {
   type Project,
   type ProjectDomain,
   type ProjectDomains,
-  type SubdomainUpdateResponse,
+  type ProjectMove,
 } from '../../api';
 import { useBaseDomains, useIsAdmin, useProject, useProjectDomains } from '../../hooks';
 import { certNote, DomainStatusBadge } from '../../components/DomainStatus';
@@ -67,7 +67,7 @@ export default function DomainsTab({ projectId }: { projectId: number }) {
         </Card>
       )}
       <AddressesCard project={project} data={domainsQuery.data} onChanged={refresh} />
-      <BuiltInCard key={`built-in-${String(project.id)}`} project={project} host={domainsQuery.data.builtIn.host} pending={domainsQuery.data.builtIn.pending} onSaved={refresh} />
+      <BuiltInCard key={`built-in-${String(project.id)}`} project={project} {...domainsQuery.data.builtIn} onSaved={refresh} />
     </div>
   );
 }
@@ -375,11 +375,13 @@ function BuiltInCard({
   project,
   host,
   pending,
+  finishedMove,
   onSaved,
 }: {
   project: Project;
   host: string | null;
   pending: PendingMove | null;
+  finishedMove: ProjectMove | null;
   onSaved: () => void;
 }) {
   const basesQuery = useBaseDomains();
@@ -397,7 +399,7 @@ function BuiltInCard({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [provisionError, setProvisionError] = useState<ProvisionError | null>(null);
-  const [result, setResult] = useState<SubdomainUpdateResponse | null>(null);
+  const [result, setResult] = useState<ProjectMove | null>(null);
 
   const trimmed = subdomain.trim();
   const changed = trimmed !== current || baseId !== project.baseDomainId;
@@ -410,17 +412,16 @@ function BuiltInCard({
 
   // A move that waits for its certificate happens on the server: notice when it has.
   const waitedFor = useRef<string | null>(null);
-  const [arrived, setArrived] = useState<string | null>(null);
   useEffect(() => {
     if (pending) {
       waitedFor.current = pending.host;
-      setArrived(null);
+      setResult(null);
     } else if (waitedFor.current !== null) {
-      if (host === waitedFor.current) setArrived(host);
+      if (host === waitedFor.current) setResult(finishedMove);
       waitedFor.current = null;
       onSaved();
     }
-  }, [pending, host, onSaved]);
+  }, [pending, host, finishedMove, onSaved]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -428,7 +429,6 @@ function BuiltInCard({
     setError(null);
     setProvisionError(null);
     setResult(null);
-    setArrived(null);
     try {
       // `null` when it is being moved back to the slug — the server stores the default rather than a
       // redundant copy of the slug, and sends back the row it settled on either way.
@@ -510,14 +510,6 @@ function BuiltInCard({
 
         {result && <MoveSummary result={result} />}
         {pending && <PendingMoveNotice key={pending.host} project={project} pending={pending} onChanged={onSaved} />}
-        {arrived && !pending && (
-          <p role="status" className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 px-4 py-3 text-sm text-soft">
-            <Badge tone="ok">Moved</Badge>
-            <span>
-              Now serving <Chip>{arrived}</Chip>. DNS can take a few minutes to propagate.
-            </span>
-          </p>
-        )}
 
         {error && (
           <p role="alert" className="text-sm text-danger">
@@ -610,10 +602,10 @@ function PendingMoveNotice({ project, pending, onChanged }: { project: Project; 
 /** What the move actually did on the host — reported rather than assumed, because two parts of it
  *  are conditional: DNS is skipped entirely when Cloudflare isn't configured, and the env rewrite
  *  only happens when the old domain was in there. */
-function MoveSummary({ result }: { result: SubdomainUpdateResponse }) {
+function MoveSummary({ result }: { result: ProjectMove }) {
   const { move } = result;
   return (
-    <div className="flex flex-col gap-2 rounded-xl bg-surface-2 px-4 py-3 text-sm text-soft">
+    <div role="status" className="flex flex-col gap-2 rounded-xl bg-surface-2 px-4 py-3 text-sm text-soft">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="ok">Moved</Badge>
         <span>

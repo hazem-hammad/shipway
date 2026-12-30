@@ -64,7 +64,7 @@ export const SECTIONS: ProjectSection[] = [
   { path: '/previews', group: 'deployments', label: 'Previews', render: (project) => <PreviewsTab projectId={project.id} /> },
   { path: '/domains', group: 'domains', label: 'Domains', render: (project) => <DomainsTab projectId={project.id} /> },
   { path: '/logs', group: 'logs', label: 'Logs', render: (project) => <LogsTab projectId={project.id} /> },
-  { path: '/terminal', group: 'logs', label: 'Terminal', render: (project) => <TerminalTab projectId={project.id} /> },
+  { path: '/terminal', group: 'logs', label: 'Terminal', render: (project) => <TerminalTab project={project} /> },
   { path: '/environment', group: 'environment', label: 'Environment', render: (project) => <EnvEditorTab projectId={project.id} /> },
   { path: '/database', group: 'data', label: 'Databases', hiddenFor: NOT_NEXT, render: (project) => <DatabaseTab projectId={project.id} /> },
   { path: '/backups', group: 'data', label: 'Backups', hiddenFor: NOT_NEXT, render: (project) => <BackupsTab projectId={project.id} /> },

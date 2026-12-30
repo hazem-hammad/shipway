@@ -200,3 +200,72 @@ describe('ending', () => {
     expect(audit('terminal.open')).toHaveLength(1);
   });
 });
+
+describe('why it cannot be opened', () => {
+  it('says which reason it is, so the page can offer to turn it on only when it is off', async () => {
+    const { app, cookie, url, dir } = await setup();
+    const member = await createMember(app);
+    const code = async (as = cookie) => ((await app.inject({ method: 'GET', url, headers: { cookie: as } })).json() as { code: string | null }).code;
+    expect(await code()).toBeNull();
+    expect(await code(member.cookie)).toBe('role');
+    fs.rmSync(path.join(dir, 'current'), { recursive: true });
+    expect(await code()).toBe('not_here');
+    setAuditEnabled(app.db, false);
+    expect(await code()).toBe('audit');
+    setSetting(app.db, 'terminal_enabled', false);
+    expect(await code()).toBe('off');
+    expect(await code(member.cookie)).toBe('role');
+  });
+});
+
+describe('what the release has to offer', () => {
+  const none = { artisan: false, seeders: [], scripts: [], prisma: false };
+  const write = (dir: string, file: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, 'current', file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'current', file), text);
+  };
+
+  it('lists the scripts of package.json by name, and never what they run', async () => {
+    const { app, cookie, url, dir } = await setup();
+    write(dir, 'package.json', JSON.stringify({ scripts: { build: 'SECRET=abc next build', 'db:seed': 'node seed.js', 'bad; rm -rf /': 'x', '-g': 'x', notText: 5 } }));
+    write(dir, 'prisma/schema.prisma', '');
+    const response = await app.inject({ method: 'GET', url: `${url}/commands`, headers: { cookie } });
+    expect(response.json()).toEqual({ ...none, scripts: ['build', 'db:seed'], prisma: true });
+    expect(response.body).not.toContain('SECRET');
+  });
+
+  it('knows artisan and the seeders of a Laravel project', async () => {
+    const { app, cookie, url, dir } = await setup({}, { type: 'php', nodeVersion: null });
+    write(dir, 'artisan', '');
+    write(dir, 'package.json', '{"scripts":{"build":"vite build"}}');
+    write(dir, 'database/seeders/DatabaseSeeder.php', '');
+    write(dir, 'database/seeders/RoleSeeder.php', '');
+    write(dir, 'database/seeders/notes.txt', '');
+    expect((await app.inject({ method: 'GET', url: `${url}/commands`, headers: { cookie } })).json()).toEqual({ ...none, artisan: true, seeders: ['DatabaseSeeder', 'RoleSeeder'] });
+  });
+
+  it('has nothing to say for a file that is broken, too large, or a link out of the release', async () => {
+    const { app, cookie, url, dir } = await setup();
+    const file = path.join(dir, 'current', 'package.json');
+    const answer = async () => (await app.inject({ method: 'GET', url: `${url}/commands`, headers: { cookie } })).json() as unknown;
+    expect(await answer()).toEqual(none);
+    for (const text of ['{', 'null', '{"scripts":[1]}', '{"scripts":"build"}', JSON.stringify({ scripts: { build: 'x'.repeat(600_000) } })]) {
+      fs.writeFileSync(file, text);
+      expect(await answer()).toEqual(none);
+    }
+    fs.rmSync(file);
+    fs.writeFileSync(path.join(dir, 'outside.json'), '{"scripts":{"stolen":"x"}}');
+    fs.symlinkSync(path.join(dir, 'outside.json'), file);
+    expect(await answer()).toEqual(none);
+  });
+
+  it('is for whoever may open the terminal', async () => {
+    const { app, cookie, url } = await setup();
+    const member = await createMember(app);
+    const status = async (as: string) => (await app.inject({ method: 'GET', url: `${url}/commands`, headers: { cookie: as } })).statusCode;
+    expect(await status(cookie)).toBe(200);
+    expect(await status(member.cookie)).toBe(403);
+    setSetting(app.db, 'terminal_enabled', false);
+    expect(await status(cookie)).toBe(403);
+  });
+});

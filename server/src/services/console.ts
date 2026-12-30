@@ -71,15 +71,27 @@ export interface ConsoleSession {
   end: () => void;
 }
 
+export interface Refusal {
+  /** `off` is the one an admin can change from the terminal page. */
+  code: 'role' | 'off' | 'audit' | 'no_project' | 'not_here';
+  message: string;
+}
+
 /** Why this person may not use the terminal of this project now, or `null`. */
 export function consoleRefusal(deps: Pick<ConsoleDeps, 'db' | 'cfg'>, userId: number | undefined, projectId: number): string | null {
+  return whyRefused(deps, userId, projectId)?.message ?? null;
+}
+
+export function whyRefused(deps: Pick<ConsoleDeps, 'db' | 'cfg'>, userId: number | undefined, projectId: number): Refusal | null {
   const user = userId === undefined ? undefined : deps.db.select({ role: users.role }).from(users).where(eq(users.id, userId)).get();
-  if (!user || !roleAtLeast(user.role, 'admin') || !canAccessProject(deps.db, userId, projectId)) return 'Only an admin can use the terminal.';
-  if (getSetting<boolean>(deps.db, 'terminal_enabled') !== true) return 'The terminal is off. An admin can turn it on in Settings, under Instance.';
-  if (!getAuditEnabled(deps.db)) return 'The terminal needs the audit log, and the audit log is off.';
+  if (!user || !roleAtLeast(user.role, 'admin') || !canAccessProject(deps.db, userId, projectId)) return { code: 'role', message: 'Only an admin can use the terminal.' };
+  if (getSetting<boolean>(deps.db, 'terminal_enabled') !== true) {
+    return { code: 'off', message: 'The terminal is off. An admin can turn it on in Settings, under Instance.' };
+  }
+  if (!getAuditEnabled(deps.db)) return { code: 'audit', message: 'The terminal needs the audit log, and the audit log is off.' };
   const project = deps.db.select().from(projects).where(eq(projects.id, projectId)).get();
-  if (!project) return 'This project does not exist.';
-  if (!isHere(deps.cfg, project)) return 'Nothing has been deployed on this server for this project yet.';
+  if (!project) return { code: 'no_project', message: 'This project does not exist.' };
+  if (!isHere(deps.cfg, project)) return { code: 'not_here', message: 'Nothing has been deployed on this server for this project yet.' };
   return null;
 }
 

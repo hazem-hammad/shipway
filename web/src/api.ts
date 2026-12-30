@@ -531,13 +531,16 @@ export interface SubdomainMove {
   staleRecordWarning?: string;
 }
 
-export interface SubdomainUpdateResponse {
-  project: Project;
+export interface ProjectMove {
   move: SubdomainMove;
   /** Whether the old domain appeared in the project's env and was repointed at the new one. */
   envRewritten: boolean;
   /** Whether that rewritten env reached the running release (false when nothing is deployed yet). */
   envApplied: boolean;
+}
+
+export interface SubdomainUpdateResponse extends ProjectMove {
+  project: Project;
 }
 
 /**
@@ -1428,7 +1431,7 @@ export interface ProjectDomain {
 export interface ProjectDomains {
   serverIp: string | null;
   main: string | null;
-  builtIn: { host: string | null; baseDomain: string | null; mode: DomainMode; pending: PendingMove | null };
+  builtIn: { host: string | null; baseDomain: string | null; mode: DomainMode; pending: PendingMove | null; finishedMove: ProjectMove | null };
   domains: ProjectDomain[];
 }
 
@@ -1626,8 +1629,26 @@ export function removePreview(projectId: number, prNumber: number): Promise<void
 // ---- Terminal ----
 
 /** Why the terminal cannot be opened here by this person, or `null`. The same address opens it as a socket. */
-export function fetchConsole(projectId: number): Promise<{ refusal: string | null }> {
-  return apiFetch<{ refusal: string | null }>(`/api/projects/${String(projectId)}/console`);
+export function fetchConsole(projectId: number): Promise<ConsoleAccess> {
+  return apiFetch<ConsoleAccess>(`/api/projects/${String(projectId)}/console`);
+}
+
+export interface ConsoleAccess {
+  refusal: string | null;
+  /** `off` is the one an admin can change on the page. */
+  code: 'role' | 'off' | 'audit' | 'no_project' | 'not_here' | null;
+}
+
+/** Names found in the live release, to suggest commands from. */
+export interface ConsoleCommands {
+  artisan: boolean;
+  seeders: string[];
+  scripts: string[];
+  prisma: boolean;
+}
+
+export function fetchConsoleCommands(projectId: number): Promise<ConsoleCommands> {
+  return apiFetch<ConsoleCommands>(`/api/projects/${String(projectId)}/console/commands`);
 }
 
 /** Mirrors `ConsoleMessage` in `server/src/services/console.ts`. */
