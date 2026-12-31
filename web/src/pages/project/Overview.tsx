@@ -227,7 +227,7 @@ function LastDeployment({ projectId }: { projectId: number }) {
 // Details
 // ---------------------------------------------------------------------------
 
-const TYPE_LABEL: Record<ProjectType, string> = { php: 'PHP', node: 'Node', nextjs: 'Next.js', static: 'Static' };
+const TYPE_LABEL: Record<ProjectType, string> = { php: 'PHP', node: 'Node', nextjs: 'Next.js', python: 'Python', static: 'Static' };
 
 function Details({ project }: { project: Project }) {
   const folders = useFolders().data;

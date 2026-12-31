@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { projectAlerts, projectUsage, projects, workers } from '../db/schema.js';
 import { projectOptions } from '../lib/projectoptions.js';
+import { hasProcess } from '../lib/projecttype.js';
 
 const paramsSchema = z.object({ id: z.coerce.number().int() });
 const querySchema = z.object({ hours: z.coerce.number().int().min(1).max(168).default(24) });
@@ -48,7 +49,7 @@ export async function usageRoutes(app: FastifyInstance): Promise<void> {
       .orderBy(asc(projectUsage.at))
       .all();
     const hasWorkers = app.db.select({ id: workers.id }).from(workers).where(eq(workers.projectId, project.id)).get() !== undefined;
-    const isApp = project.type === 'node' || project.type === 'nextjs';
+    const isApp = hasProcess(project.type);
 
     return {
       /** What CPU and memory count. PHP pages run in a service all PHP projects share, so only a PHP

@@ -41,7 +41,7 @@ function callNames(sysops: DevSysOps): string[] {
 
 interface InsertProjectInput {
   slug: string;
-  type: 'php' | 'node' | 'nextjs' | 'static';
+  type: 'php' | 'node' | 'nextjs' | 'python' | 'static';
   phpVersion?: string | null;
   nodeVersion?: string | null;
 }
@@ -308,6 +308,18 @@ describe('applyWorker', () => {
     expect(content).toContain(`PATH=${nodeBinDir(cfg, '22')}:$PATH`);
   });
 
+  it('runs a python worker from the packages of the live release', async () => {
+    const cfg = makeCfg();
+    const db = makeDb(cfg);
+    const sysops = new DevSysOps(sysopsRoot(cfg));
+    const project = insertProject(db, { slug: 'cms', type: 'python' });
+
+    await applyWorker({ sysops, cfg }, project, makeWorkerRow({ projectId: project.id, name: 'celery', command: 'celery -A shop worker', processes: 1 }));
+
+    const content = readInstalledUnit(cfg, '/etc/systemd/system/shipway-worker-cms-celery@.service');
+    expect(content).toContain(`PATH=${path.join(cfg.appsDir, 'cms', 'current', '.venv/bin')}:$PATH`);
+  });
+
   it('falls back to /usr/bin for static projects (no version-pinned binary to shim)', async () => {
     const cfg = makeCfg();
     const db = makeDb(cfg);
@@ -417,7 +429,7 @@ async function buildWorkersTestApp(makeSysOpsOverride?: (root: string) => DevSys
 
 interface InsertRouteProjectInput {
   slug?: string;
-  type?: 'php' | 'node' | 'nextjs' | 'static';
+  type?: 'php' | 'node' | 'nextjs' | 'python' | 'static';
 }
 
 /** Inserts a project row directly (skipping the full provisioning pipeline — irrelevant here). */

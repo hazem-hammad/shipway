@@ -15,6 +15,8 @@ export interface ConsoleCommands {
   /** Names of the scripts in `package.json`. */
   scripts: string[];
   prisma: boolean;
+  /** Django's `manage.py` is there. */
+  django?: boolean;
 }
 
 const MAX_PACKAGE_BYTES = 512 * 1024;
@@ -41,6 +43,8 @@ export function consoleCommands(appsDir: string, project: Pick<ProjectRow, 'slug
         .sort()
         .slice(0, MAX_NAMES);
     }
+  } else if (project.type === 'python') {
+    found.django = inside(release, 'manage.py')?.stat.isFile() ?? false;
   } else if (project.nodeVersion) {
     found.scripts = scriptNames(release);
     found.prisma = inside(release, 'prisma/schema.prisma')?.stat.isFile() ?? false;

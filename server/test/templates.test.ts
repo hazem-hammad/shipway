@@ -245,6 +245,14 @@ describe('renderNginxVhost — node / nextjs', () => {
     expect(out).toContain('proxy_pass http://127.0.0.1:3007;');
   });
 
+  it('serves the shared uploads folder itself, for an app that asks for it', () => {
+    const out = renderNginxVhost({ ...input, type: 'python', sharedDirServed: 'media' });
+    expect(out).toContain('proxy_pass http://127.0.0.1:3007;');
+    expect(out).toContain('location ^~ /media/ {\n        alias /var/deploy/apps/api/shared/media/;');
+    expect(renderNginxVhost({ ...input, type: 'python' })).not.toContain('alias');
+    expect(() => renderNginxVhost({ ...input, type: 'python', sharedDirServed: '../other' })).toThrow('Invalid shared folder');
+  });
+
   it('sets websocket-upgrade and forwarding headers', () => {
     const out = renderNginxVhost(input);
     expect(out).toContain('proxy_set_header Upgrade $http_upgrade;');

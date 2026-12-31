@@ -27,6 +27,7 @@
     "../server/src/deploy/envparse.ts",
     "../server/src/deploy/laravel.ts",
     "../server/src/deploy/node.ts",
+    "../server/src/deploy/python.ts",
     "../server/src/deploy/envfile.ts",
     "../server/src/lib/domain.ts",
     "../server/src/lib/ses.ts",

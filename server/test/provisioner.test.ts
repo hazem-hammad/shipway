@@ -58,7 +58,7 @@ function getProjectRow(db: ShipwayDb, id: number): typeof projects.$inferSelect 
 
 interface InsertProjectInput {
   slug: string;
-  type: 'php' | 'node' | 'nextjs' | 'static';
+  type: 'php' | 'node' | 'nextjs' | 'python' | 'static';
   phpVersion?: string | null;
   nodeVersion?: string | null;
   publicDir?: string | null;
@@ -213,6 +213,27 @@ describe('provisionProject — settings validation', () => {
     expect((caught as ProvisionError).step).toBe('settings');
     expect(sysops.calls).toEqual([]);
     expect(dns.calls).toEqual([]);
+  });
+});
+
+describe('provisionProject — python', () => {
+  it('runs the app from the packages of its live release, and serves its uploads', async () => {
+    const cfg = makeCfg();
+    const db = makeDb(cfg);
+    configureSettings(db);
+    const sysops = new DevSysOps(sysopsRoot(cfg));
+    const id = insertProject(db, { slug: 'cms', type: 'python', port: 3009, startCmd: 'gunicorn shop.wsgi --bind 127.0.0.1:$PORT' });
+    db.update(projects).set({ sharedPaths: ['media'] }).where(eq(projects.id, id)).run();
+
+    await provisionProject({ db, cfg, sysops, dns: new RecordingDnsClient() }, id);
+
+    const unit = fs.readFileSync(path.join(sysopsRoot(cfg), '/etc/systemd/system/shipway-app-cms.service'), 'utf8');
+    expect(unit).toContain('Environment=PORT=3009');
+    expect(unit).toContain(`export PATH=${path.join(cfg.appsDir, 'cms', 'current', '.venv/bin')}:$PATH && exec gunicorn shop.wsgi --bind 127.0.0.1:$PORT`);
+    const vhost = fs.readFileSync(path.join(sysopsRoot(cfg), '/etc/nginx/sites-available/shipway-cms.conf'), 'utf8');
+    expect(vhost).toContain('proxy_pass http://127.0.0.1:3009;');
+    expect(vhost).toContain('location ^~ /media/ {');
+    expect(sysops.calls).toContain('unitAction enable shipway-app-cms.service');
   });
 });
 

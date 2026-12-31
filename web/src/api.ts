@@ -310,7 +310,12 @@ export function fetchGitBranches(url: string): Promise<GitRemoteBranches> {
 
 // ---- Projects ----
 
-export type ProjectType = 'php' | 'node' | 'nextjs' | 'static';
+export type ProjectType = 'php' | 'node' | 'nextjs' | 'python' | 'static';
+
+/** Mirrors `hasProcess` in `server/src/lib/projecttype.ts`: runs as a process of its own, so it has a start command and limits. */
+export function hasProcess(type: ProjectType): boolean {
+  return type === 'node' || type === 'nextjs' || type === 'python';
+}
 
 export type DeploymentStatus = 'queued' | 'running' | 'success' | 'failed' | 'rolled_back' | 'canceled';
 
@@ -1645,6 +1650,7 @@ export interface ConsoleCommands {
   seeders: string[];
   scripts: string[];
   prisma: boolean;
+  django?: boolean;
 }
 
 export function fetchConsoleCommands(projectId: number): Promise<ConsoleCommands> {

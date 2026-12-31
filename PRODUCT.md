@@ -4,7 +4,7 @@ register: product
 
 ## Product Purpose
 
-Shipway is a self-hosted deployment dashboard that replaces Coolify on intcore's single testing server. It deploys PHP/Laravel, Node, Next.js, and static projects from GitHub as native processes (no Docker), each on its own `*.intcore.dev` subdomain, with release-folder deploys and one-click rollback. It also manages databases (MySQL/Postgres), queue workers, cron jobs, per-project SMTP (Mailpit catch-all by default), and deploy notifications.
+Shipway is a self-hosted deployment dashboard that replaces Coolify on intcore's single testing server. It deploys PHP/Laravel, Node, Next.js, Python, and static projects from GitHub as native processes (no Docker), each on its own `*.intcore.dev` subdomain, with release-folder deploys and one-click rollback. It also manages databases (MySQL/Postgres), queue workers, cron jobs, per-project SMTP (Mailpit catch-all by default), and deploy notifications.
 
 The whole point of Shipway versus Coolify: it is fast, small, and does only what this team actually uses.
 

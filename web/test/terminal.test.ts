@@ -55,6 +55,8 @@ describe('ready-made commands', () => {
     // These never end, and the app itself already runs.
     expect(node.filter((command) => /\b(dev|start)\b/.test(command))).toEqual([]);
 
+    expect(commands({ type: 'python', nodeVersion: null }, { ...none, django: true })).toEqual(expect.arrayContaining(['python manage.py migrate', 'pip list']));
+
     expect(commands({ type: 'static', nodeVersion: null })).toEqual(['du -sh .', 'ls -la']);
   });
 });

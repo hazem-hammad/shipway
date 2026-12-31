@@ -141,7 +141,7 @@ export const projects = sqliteTable('projects', {
   folderId: integer('folder_id').references(() => folders.id, { onDelete: 'set null' }),
   repo: text('repo').notNull(), // "owner/name"
   branch: text('branch').notNull(),
-  type: text('type', { enum: ['php', 'node', 'nextjs', 'static'] }).notNull(),
+  type: text('type', { enum: ['php', 'node', 'nextjs', 'python', 'static'] }).notNull(),
   phpVersion: text('php_version'),
   nodeVersion: text('node_version'),
   publicDir: text('public_dir'),

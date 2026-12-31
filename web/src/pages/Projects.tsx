@@ -50,6 +50,7 @@ const PROJECT_TYPE_LABEL: Record<ProjectType, string> = {
   php: 'PHP',
   node: 'Node',
   nextjs: 'Next.js',
+  python: 'Python',
   static: 'Static',
 };
 
@@ -121,6 +122,7 @@ const TYPE_OPTIONS: { id: TypeFilter; label: string }[] = [
   { id: 'php', label: 'PHP' },
   { id: 'node', label: 'Node' },
   { id: 'nextjs', label: 'Next.js' },
+  { id: 'python', label: 'Python' },
   { id: 'static', label: 'Static' },
 ];
 

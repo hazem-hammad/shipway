@@ -204,6 +204,15 @@ describe('POST /api/projects', () => {
     await app.close();
   });
 
+  it('gives a python project a port, its own commands and a folder for uploads', async () => {
+    const { app, cookie } = await buildProjectsTestApp();
+    const res = await app.inject({ method: 'POST', url: '/api/projects', headers: { cookie }, payload: { ...NODE_PAYLOAD, slug: 'cms', name: 'CMS', type: 'python' } });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ type: 'python', nodeVersion: null, phpVersion: null, port: expect.any(Number), sharedPaths: ['media', 'uploads'] });
+    expect(res.json().installCmd).toContain('-r requirements.txt');
+    expect(res.json().startCmd).toContain('$PORT');
+  });
+
   it('allocates increasing ports for successive node/nextjs projects', async () => {
     const { app, cookie } = await buildProjectsTestApp();
 

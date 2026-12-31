@@ -13,7 +13,7 @@ import type { DatabaseListItem, DbEngine, ProjectType } from '../api';
  * and the project tab strip — so the answer can't drift between where a database is offered and
  * where it can then be managed.
  */
-export const DB_CAPABLE_TYPES: readonly ProjectType[] = ['php', 'node'];
+export const DB_CAPABLE_TYPES: readonly ProjectType[] = ['php', 'node', 'python'];
 
 export function isDbCapable(type: ProjectType): boolean {
   return DB_CAPABLE_TYPES.includes(type);

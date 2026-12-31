@@ -22,6 +22,8 @@ import { NODE_BUILD_CMD, NODE_INSTALL_CMD, NODE_START_CMD } from '../deploy/node
 import { hasRole, requireRole } from '../lib/authz.js';
 import { RESERVED_SLUGS, addressProblem, freeSlug, projectDomain, projectHost, resolveNewProjectAddress } from '../lib/domain.js';
 import { HOST_OPTIONS, projectOptions, projectOptionsSchema } from '../lib/projectoptions.js';
+import { hasProcess } from '../lib/projecttype.js';
+import { PYTHON_BUILD_CMD, PYTHON_INSTALL_CMD, PYTHON_SHARED_PATHS, PYTHON_START_CMD } from '../deploy/python.js';
 import { baseDomainRow, builtInHost, domainsOf, hostTakenBy, mainHost, pendingMove } from '../services/addresses.js';
 import { currentUserId } from '../lib/apitokens.js';
 import { accessibleProjectIds, grantProjectAccess } from '../lib/projectaccess.js';
@@ -93,7 +95,7 @@ const createProjectSchema = z
     repo: z.string().regex(REPO_RE).optional(),
     repoUrl: repoUrlSchema.optional(),
     branch: z.string().min(1),
-    type: z.enum(['php', 'node', 'nextjs', 'static']),
+    type: z.enum(['php', 'node', 'nextjs', 'python', 'static']),
     phpVersion: PHP_VERSION_ENUM.optional(),
     nodeVersion: NODE_VERSION_ENUM.optional(),
     publicDir: publicDirSchema.optional(),
@@ -265,6 +267,18 @@ function defaultsForType(type: ProjectType): ProjectDefaults {
         sharedPaths: type === 'node' ? ['storage', 'uploads'] : [],
         phpVersion: null,
         nodeVersion: '22',
+        preDeployScript: null,
+        postDeployScript: null,
+      };
+    case 'python':
+      return {
+        installCmd: PYTHON_INSTALL_CMD,
+        buildCmd: PYTHON_BUILD_CMD,
+        startCmd: PYTHON_START_CMD,
+        publicDir: '',
+        sharedPaths: PYTHON_SHARED_PATHS,
+        phpVersion: null,
+        nodeVersion: null,
         preDeployScript: null,
         postDeployScript: null,
       };
@@ -483,10 +497,9 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const defaults = defaultsForType(body.type);
-    const isNodeLike = body.type === 'node' || body.type === 'nextjs';
 
     let port: number | null = null;
-    if (isNodeLike) {
+    if (hasProcess(body.type)) {
       const usedPorts = app.db
         .select({ port: projects.port })
         .from(projects)
@@ -745,7 +758,9 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const sentOptions = Object.keys(parsed.data.options === undefined ? {} : (rawBody as { options: object }).options);
-    const needsRefresh = REFRESH_TRIGGER_FIELDS.some((field) => field in parsed.data) || HOST_OPTIONS.some((option) => sentOptions.includes(option));
+    // Whether nginx serves `media` depends on it being shared.
+    const mediaMayChange = existing.type === 'python' && 'sharedPaths' in parsed.data;
+    const needsRefresh = mediaMayChange || REFRESH_TRIGGER_FIELDS.some((field) => field in parsed.data) || HOST_OPTIONS.some((option) => sentOptions.includes(option));
     if (needsRefresh) {
       try {
         await refreshProjectConfig(deps(), id, existing);

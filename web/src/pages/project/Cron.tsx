@@ -63,6 +63,10 @@ const COMMAND_TEMPLATES: Record<string, { label: string; command: string }[]> = 
     { label: 'Run an npm script', command: 'npm run cron' },
     { label: 'Run a Node script', command: 'node scripts/cron.js' },
   ],
+  python: [
+    { label: 'Run a Django command', command: '.venv/bin/python manage.py clearsessions' },
+    { label: 'Run a Python script', command: '.venv/bin/python scripts/cron.py' },
+  ],
   static: [{ label: 'Run a shell script', command: './scripts/cron.sh' }],
 };
 

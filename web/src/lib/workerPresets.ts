@@ -147,6 +147,33 @@ const NODE_PRESETS: WorkerPreset[] = [
   },
 ];
 
+const PYTHON_PRESETS: WorkerPreset[] = [
+  {
+    id: 'celery-worker',
+    label: 'Celery worker',
+    description: 'Runs background tasks. Replace config with the folder that holds celery.py.',
+    name: 'celery',
+    command: 'celery -A config worker --loglevel=info',
+    processes: 1,
+    autoStart: true,
+    restartPolicy: 'always',
+    restartSec: 5,
+    stopTimeoutSec: 120,
+  },
+  {
+    id: 'celery-beat',
+    label: 'Celery beat',
+    description: 'Starts scheduled Celery tasks. One process, since two would start every task twice.',
+    name: 'celery-beat',
+    command: 'celery -A config beat --loglevel=info',
+    processes: 1,
+    autoStart: true,
+    restartPolicy: 'always',
+    restartSec: 5,
+    stopTimeoutSec: 30,
+  },
+];
+
 const STATIC_PRESETS: WorkerPreset[] = [
   {
     id: 'shell-worker',
@@ -170,6 +197,8 @@ export function presetsForType(type: string | undefined): WorkerPreset[] {
     case 'node':
     case 'nextjs':
       return [...NODE_PRESETS, CUSTOM_PRESET];
+    case 'python':
+      return [...PYTHON_PRESETS, CUSTOM_PRESET];
     case 'static':
       return [...STATIC_PRESETS, CUSTOM_PRESET];
     default:

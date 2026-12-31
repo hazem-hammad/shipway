@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { hasProcess } from '../lib/projecttype.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
@@ -25,14 +26,10 @@ interface LogSource {
   file?: string;
 }
 
-function isNodeLike(project: ProjectRow): boolean {
-  return project.type === 'node' || project.type === 'nextjs';
-}
-
 /** Everything there is to read for a project. The client picks one by id, never by a path. */
 function logSources(app: FastifyInstance, project: ProjectRow): LogSource[] {
   const sources: LogSource[] = [];
-  if (isNodeLike(project)) sources.push({ id: 'app', label: 'Application' });
+  if (hasProcess(project.type)) sources.push({ id: 'app', label: 'Application' });
   if (project.type === 'php') {
     const dir = path.join(app.cfg.appsDir, project.slug, 'shared/storage/logs');
     const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => /^[A-Za-z0-9][A-Za-z0-9._-]*\.log$/.test(name)) : [];
@@ -101,7 +98,7 @@ export async function runtimeRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/projects/:id/process', async (request, reply) => {
     const project = find(request);
     if (!project) return reply.code(404).send({ error: 'project not found' });
-    return { status: isNodeLike(project) ? await app.sysops.unitStatus(unitNames.app(project.slug)) : null };
+    return { status: hasProcess(project.type) ? await app.sysops.unitStatus(unitNames.app(project.slug)) : null };
   });
 
   app.post('/api/projects/:id/process/:action', async (request, reply) => {
@@ -109,7 +106,7 @@ export async function runtimeRoutes(app: FastifyInstance): Promise<void> {
     if (!project) return reply.code(404).send({ error: 'project not found' });
     const action = actionSchema.safeParse((request.params as { action: string }).action);
     if (!action.success) return reply.code(404).send({ error: 'unknown action' });
-    if (!isNodeLike(project)) return reply.code(400).send({ error: 'this project has no process of its own' });
+    if (!hasProcess(project.type)) return reply.code(400).send({ error: 'this project has no process of its own' });
     if (!fs.existsSync(path.join(app.cfg.appsDir, project.slug, 'current'))) return reply.code(409).send({ error: 'deploy the project first' });
 
     const unit = unitNames.app(project.slug);

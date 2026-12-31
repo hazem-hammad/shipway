@@ -76,7 +76,7 @@ function makeSecretBox(cfg: Config): SecretBox {
 
 interface InsertProjectInput {
   slug: string;
-  type: 'php' | 'node' | 'nextjs' | 'static';
+  type: 'php' | 'node' | 'nextjs' | 'python' | 'static';
   branch?: string;
   phpVersion?: string | null;
   nodeVersion?: string | null;
@@ -763,6 +763,27 @@ describe('runDeploy — build environment', () => {
     await runDeploy(deps, insertDeployment(db, { projectId, trigger: 'manual' }), logger2, new AbortController().signal);
 
     expect(shell.envs.find((e) => e.NODE_ENV !== undefined)?.NODE_ENV).toBe('staging');
+  });
+});
+
+describe('runDeploy — python', () => {
+  it('builds with the packages of the release being built, then restarts the app and waits for its port', async () => {
+    const fixtureDir = tmpDir('shipway-pipeline-fixture');
+    await makeFixtureRepo(fixtureDir, '<h1>v1</h1>\n');
+    const { cfg, db, sysops, shell, logger, deps } = makeHarness();
+    deps.probePort = async () => true;
+    const projectId = insertProject(db, { slug: 'cms', type: 'python', port: 3102, installCmd: 'make the venv', buildCmd: 'python manage.py migrate' });
+    db.update(projects).set({ repo: fileUrl(fixtureDir) }).where(eq(projects.id, projectId)).run();
+    const deploymentId = insertDeployment(db, { projectId, trigger: 'manual' });
+
+    await runDeploy(deps, deploymentId, logger, new AbortController().signal);
+
+    expect(db.select().from(deployments).where(eq(deployments.id, deploymentId)).get()?.status).toBe('success');
+    const release = fs.readlinkSync(path.join(cfg.appsDir, 'cms', 'current'));
+    const build = shell.envs[shell.calls.findIndex((call) => call.cmd === 'python manage.py migrate')];
+    expect(build?.PATH?.startsWith(`${path.join(release, '.venv/bin')}:`)).toBe(true);
+    expect(build?.PORT).toBe('3102');
+    expect(sysops.calls).toContain('unitAction restart shipway-app-cms.service');
   });
 });
 

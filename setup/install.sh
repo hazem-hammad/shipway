@@ -284,6 +284,7 @@ install_base_packages() {
   log "installing base packages"
   apt-get install -y \
     nginx git curl acl unzip build-essential \
+    python3-venv python3-dev pkg-config default-libmysqlclient-dev libpq-dev \
     software-properties-common rsync jq ca-certificates cron
 
   # Ubuntu's `cron` package normally enables and starts itself on install via its postinst script,

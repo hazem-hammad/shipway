@@ -14,6 +14,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'wouter';
 import { Plus, X } from 'lucide-react';
 import {
+  hasProcess,
   ApiError,
   cloneProject,
   patchProject,
@@ -383,7 +384,8 @@ function BuildRuntimeCard({ project, onSaved }: { project: Project; onSaved: () 
       buildCmd,
       ...(showPublicDir ? { publicDir } : {}),
       ...(project.type === 'php' ? { phpVersion } : {}),
-      ...(isNodeLike ? { nodeVersion, startCmd } : {}),
+      ...(isNodeLike ? { nodeVersion } : {}),
+      ...(hasProcess(project.type) ? { startCmd } : {}),
       ...(project.type === 'static'
         ? {}
         : { sharedPaths: sharedPaths.split('\n').map((line) => line.trim().replace(/\/+$/, '')).filter((line) => line !== '') }),
@@ -444,7 +446,7 @@ function BuildRuntimeCard({ project, onSaved }: { project: Project; onSaved: () 
           <Input mono value={buildCmd} onChange={(event) => change(setBuildCmd)(event.target.value)} />
         </Field>
 
-        {isNodeLike && (
+        {hasProcess(project.type) && (
           <Field label="Start command">
             <Input mono value={startCmd} onChange={(event) => change(setStartCmd)(event.target.value)} />
           </Field>

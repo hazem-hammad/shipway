@@ -100,7 +100,15 @@ Once the App is created, go to GitHub and **install it** on your org (or just th
 
 ## Creating the first project
 
-**Projects > New.** Pick a repository (from the GitHub App's installation) or paste a Git URL for a repo outside GitHub, a branch, and a runtime (PHP, Node, Next.js, or static). Shipway shows the exact `A` record it's about to create for the project's subdomain, checks the Cloudflare connection live, and confirms the result before landing you on the first deploy. From there, pushing to that branch triggers a deploy automatically (if using the GitHub App); a Git-URL project deploys on demand from the dashboard.
+**Projects > New.** Pick a repository (from the GitHub App's installation) or paste a Git URL for a repo outside GitHub, a branch, and a runtime (PHP, Node, Next.js, Python, or static). Shipway shows the exact `A` record it's about to create for the project's subdomain, checks the Cloudflare connection live, and confirms the result before landing you on the first deploy. From there, pushing to that branch triggers a deploy automatically (if using the GitHub App); a Git-URL project deploys on demand from the dashboard.
+
+**A Python project** starts from its own packages: the install command makes `.venv` in the release, and the build, the app, its workers and the terminal all use it. For Django:
+
+- Install `requirements-prod.txt` in place of `requirements.txt` if that is where `gunicorn` is.
+- In the start command, replace `config` with the folder that holds `wsgi.py`. The app must listen on `$PORT`.
+- Keep `media` in the persistent folders: uploads survive a deploy, and nginx serves them at `/media/`, which Django itself does not do outside of debug mode.
+- Use a database of the server. An SQLite file inside the release is replaced by the next deploy.
+- A server installed before Python support needs `apt-get install -y python3-venv python3-dev pkg-config default-libmysqlclient-dev libpq-dev` once, to build the MySQL and PostgreSQL packages.
 
 ## Domains
 
@@ -220,6 +228,7 @@ The dashboard's `index.html` is served `no-cache` and every fingerprinted asset 
 | `/var/deploy/apps/<slug>/` | One project's releases: `repo/` (bare git mirror), `releases/<timestamp>/`, `shared/` (persists across releases, including `.env`), `current` (symlink to the live release) |
 | `/var/deploy/logs/<slug>/<deployment-id>.log` | Per-deploy build/activate logs |
 | `/opt/node/<18\|20\|22>/bin/node` | Node runtimes, one directory per major version |
+| `/var/deploy/apps/<slug>/current/.venv` | A Python project's packages, one set per release, made with the server's own `python3` |
 | `/opt/php/<7.4\|8.1\|8.2\|8.3\|8.4>/bin/php` | Version-pinned PHP shims used by project build/deploy scripts |
 | `/etc/nginx/sites-available/shipway-*.conf`, `sites-enabled/` | Project (and the dashboard/Mailpit) vhosts |
 | `/etc/systemd/system/shipway-*.service` | Per-project app/worker units |

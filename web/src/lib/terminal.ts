@@ -141,8 +141,16 @@ export function readyCommands(project: Pick<Project, 'type' | 'nodeVersion'>, fo
   if (found.prisma) {
     ready.push({ command: 'npx prisma migrate deploy', about: 'Run new migrations' }, { command: 'npx prisma migrate status', about: 'See which migrations ran' });
   }
+  if (found.django) {
+    ready.push(
+      { command: 'python manage.py migrate', about: 'Run new migrations' },
+      { command: 'python manage.py showmigrations', about: 'See which migrations ran' },
+      { command: 'python manage.py check --deploy', about: 'Check the settings for production' },
+    );
+  }
   ready.push({ command: 'du -sh .', about: 'Size of the release' }, { command: 'ls -la', about: 'List the files' });
   if (project.type === 'php') ready.push({ command: 'php -v', about: 'PHP version' });
+  else if (project.type === 'python') ready.push({ command: 'python -V', about: 'Python version' }, { command: 'pip list', about: 'Installed packages' });
   else if (project.nodeVersion) ready.push({ command: 'node -v', about: 'Node version' });
   return ready;
 }
@@ -166,6 +174,7 @@ const DELETES_FILES = 'It deletes files, and they do not come back.';
 const DANGERS: readonly (readonly [RegExp, string])[] = [
   [/\bmigrate:(fresh|refresh|reset)\b|\bdb:(wipe|drop)\b|\bschema:drop\b/, 'It deletes every table and its data.'],
   [/\bprisma\s+migrate\s+reset\b|\bprisma\s+db\s+push\b.*--(force-reset|accept-data-loss)\b/, 'It deletes every table and its data.'],
+  [/\bmanage\.py\s+(flush|reset_db)\b/, 'It deletes the data of every table.'],
   [/\bmigrate:(rollback|undo|down)\b/, 'It undoes migrations, which can delete tables and their data.'],
   [/\bdrop\s+(table|database|schema|column|view)\b|\btruncate\b|\bdelete\s+from\b|(->|::)\s*(delete|forceDelete|destroy)\s*\(/i, DROPS],
   [/(^|[\s;&|(/])rm\s([^;&|]*\s)?(-[a-z]*[rf]|--recursive\b|--force\b)/i, DELETES_FILES],

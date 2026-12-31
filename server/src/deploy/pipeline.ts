@@ -30,6 +30,8 @@ import type { SecretBox } from '../lib/secretbox.js';
 import type { GitOps } from '../services/git.js';
 import { restartRuntime, restartWorkers, writeSharedEnv } from '../services/envapply.js';
 import { parseEnvContent, shellQuote, withEnv } from '../lib/shellenv.js';
+import { hasProcess, isNode } from '../lib/projecttype.js';
+import { VENV_BIN } from './python.js';
 import { nodeBinDir, phpBinDir } from '../services/provisioner.js';
 import type { SysOps } from '../sysops/types.js';
 import { unitNames } from '../system/templates.js';
@@ -160,10 +162,6 @@ function patchDeployment(db: ShipwayDb, id: number, patch: Partial<DeploymentRow
 // small pure/fs helpers
 // ---------------------------------------------------------------------------
 
-function isNodeLike(type: ProjectRow['type']): type is 'node' | 'nextjs' {
-  return type === 'node' || type === 'nextjs';
-}
-
 /** `YYYYMMDD_HHMMSS`, UTC, of `now` — lexicographically sortable in release/creation order. */
 function releaseTimestamp(now: Date): string {
   const iso = now.toISOString(); // e.g. 2026-08-23T14:05:09.123Z
@@ -236,7 +234,7 @@ function writeReleaseEnv(deps: PipelineDeps, project: ProjectRow, _projectDir: s
  * pair parsed from the release's final `.env` content, then (node-like only) `PORT` set from the
  * project's assigned port.
  */
-function buildShellEnv(cfg: Config, project: ProjectRow, envFileContent: string): Record<string, string> {
+function buildShellEnv(cfg: Config, project: ProjectRow, envFileContent: string, releaseDir: string): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) {
@@ -253,7 +251,11 @@ function buildShellEnv(cfg: Config, project: ProjectRow, envFileContent: string)
   // below and can still set `NODE_ENV` deliberately.
   delete env.NODE_ENV;
 
-  if (isNodeLike(project.type)) {
+  if (project.type === 'python') {
+    // The release being built, not the live one. It is empty until the install command fills it.
+    const prefix = path.join(releaseDir, VENV_BIN);
+    env.PATH = env.PATH ? `${prefix}:${env.PATH}` : prefix;
+  } else if (isNode(project.type)) {
     const prefix = nodeBinDir(cfg, project.nodeVersion ?? '22');
     env.PATH = env.PATH ? `${prefix}:${env.PATH}` : prefix;
   } else if (project.type === 'php' && project.phpVersion) {
@@ -265,7 +267,7 @@ function buildShellEnv(cfg: Config, project: ProjectRow, envFileContent: string)
     env[key] = value;
   }
 
-  if (isNodeLike(project.type) && project.port !== null) {
+  if (hasProcess(project.type) && project.port !== null) {
     env.PORT = String(project.port);
   }
 
@@ -282,7 +284,7 @@ function readReleaseEnvContent(releaseDir: string): string {
 }
 
 function buildShellEnvFromRelease(cfg: Config, project: ProjectRow, releaseDir: string): Record<string, string> {
-  return buildShellEnv(cfg, project, readReleaseEnvContent(releaseDir));
+  return buildShellEnv(cfg, project, readReleaseEnvContent(releaseDir), releaseDir);
 }
 
 /**
@@ -501,7 +503,7 @@ function getProjectWorkers(db: ShipwayDb, projectId: number): WorkerRow[] {
  * password or an IP list of the project's own turns this server away too. */
 function isHealthyStatus(status: number, project: ProjectRow, options: ProjectOptions): boolean {
   if (status >= 200 && status < 400) return true;
-  if (isNodeLike(project.type)) return false;
+  if (hasProcess(project.type)) return false;
   return (status === 401 && project.authEnabled) || (status === 403 && options.allowedIps.length > 0);
 }
 
@@ -585,7 +587,7 @@ function watchForCrash(deps: PipelineDeps, project: ProjectRow, now: () => numbe
  */
 async function runHealthCheck(deps: PipelineDeps, project: ProjectRow, signal: AbortSignal, logger: DeployLogger): Promise<boolean> {
   const options = projectOptions(project);
-  const nodeLike = isNodeLike(project.type);
+  const nodeLike = hasProcess(project.type);
   const { port, healthCheckPath } = project;
   if (healthCheckPath && options.maintenance && !nodeLike) {
     logger.line('skipped: the maintenance page is on, so the site cannot be checked from outside');
@@ -660,7 +662,7 @@ async function runHealthCheck(deps: PipelineDeps, project: ProjectRow, signal: A
  * and losing the diagnostics must not also cost the rollback below it.
  */
 async function logFailureJournal(deps: PipelineDeps, logger: DeployLogger, project: ProjectRow): Promise<void> {
-  if (!isNodeLike(project.type)) {
+  if (!hasProcess(project.type)) {
     return;
   }
 

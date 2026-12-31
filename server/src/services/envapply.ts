@@ -139,6 +139,7 @@ export async function restartRuntime(deps: EnvApplyDeps, project: ProjectRow, si
     }
     case 'node':
     case 'nextjs':
+    case 'python':
       await deps.sysops.unitAction('restart', unitNames.app(project.slug), signal);
       return;
     case 'static':

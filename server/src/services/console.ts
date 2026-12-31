@@ -19,6 +19,7 @@ import { projects, users } from '../db/schema.js';
 import { getSetting } from '../db/settings.js';
 import { roleAtLeast } from '../lib/authz.js';
 import { canAccessProject } from '../lib/projectaccess.js';
+import { inVenv } from '../deploy/python.js';
 import { parseEnvContent, withEnv } from '../lib/shellenv.js';
 import type { SysOps } from '../sysops/types.js';
 import type { ProjectRow } from './addresses.js';
@@ -169,7 +170,7 @@ export class ProjectConsole {
             id: `term${randomBytes(4).toString('hex')}`,
             release: 'current',
             sharedWritable: true,
-            command: withEnv(command, this.envOf(project)),
+            command: withEnv(project.type === 'python' ? inVenv(command) : command, this.envOf(project)),
             appDir: path.join(this.deps.cfg.appsDir, project.slug),
           },
           {

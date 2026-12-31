@@ -29,6 +29,7 @@ import type { ShipwayDb } from '../db/index.js';
 import { cronJobs, databases, projectNotificationEvents, projectNotificationRecipients, projects, workers } from '../db/schema.js';
 import { upsertEnvVars } from '../deploy/laravel.js';
 import { resolveNewProjectAddress } from '../lib/domain.js';
+import { hasProcess } from '../lib/projecttype.js';
 import { builtInHost, hostTakenBy, mainHost } from './addresses.js';
 import type { SecretBox } from '../lib/secretbox.js';
 import type { SysOps } from '../sysops/types.js';
@@ -141,10 +142,6 @@ const COPIED_COLUMNS = [
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-function isNodeLike(type: ProjectRow['type']): boolean {
-  return type === 'node' || type === 'nextjs';
 }
 
 /**
@@ -512,7 +509,7 @@ export async function cloneProject(deps: CloneDeps, sourceId: number, input: Clo
     .map((row) => row.port)
     .filter((port): port is number => port !== null);
 
-  const values: Record<string, unknown> = { name: input.name, slug: address.slug, subdomain: address.subdomain, port: isNodeLike(source.type) ? allocatePort(usedPorts) : null };
+  const values: Record<string, unknown> = { name: input.name, slug: address.slug, subdomain: address.subdomain, port: hasProcess(source.type) ? allocatePort(usedPorts) : null };
   for (const column of COPIED_COLUMNS) {
     values[column] = source[column];
   }

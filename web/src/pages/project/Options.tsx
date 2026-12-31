@@ -5,7 +5,7 @@
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Wrench } from 'lucide-react';
-import { createDeployHook, removeDeployHook, type Project, type ProjectOptions } from '../../api';
+import { createDeployHook, hasProcess, removeDeployHook, type Project, type ProjectOptions } from '../../api';
 import { useIsAdmin } from '../../hooks';
 import { Badge, Button, Card, CardHeader, CopyRow, Field, ICON_STROKE, Input, ReadOnlyNotice, Textarea } from '../../components/ui';
 import { lines, parseRedirects, redirectsToText, wholeNumber } from '../../lib/options';
@@ -261,7 +261,7 @@ export function AccessCard({ project }: { project: Project }) {
 /** How a release is checked, how many are kept, and what the process may use. */
 export function LimitsCard({ project }: { project: Project }) {
   const { options } = project;
-  const hasProcess = project.type === 'node' || project.type === 'nextjs';
+  const ownProcess = hasProcess(project.type);
   const [releasesToKeep, setReleasesToKeep] = useState(text(options.releasesToKeep));
   const [healthTries, setHealthTries] = useState(text(options.healthTries));
   const [healthIntervalSec, setHealthIntervalSec] = useState(text(options.healthIntervalSec));
@@ -277,7 +277,7 @@ export function LimitsCard({ project }: { project: Project }) {
       healthIntervalSec: { label: 'Seconds between tries', text: healthIntervalSec, min: 1, max: 60 },
     });
     if (typeof deploy === 'string') return deploy;
-    if (!hasProcess) return deploy as Partial<ProjectOptions>;
+    if (!ownProcess) return deploy as Partial<ProjectOptions>;
     const process = numbers({
       startTimeoutSec: { label: 'Time to start', text: startTimeoutSec, min: 5, max: 600 },
       memoryMaxMb: { label: 'Memory limit', text: memoryMaxMb, min: 64, max: 1_048_576, optional: true },
@@ -290,7 +290,7 @@ export function LimitsCard({ project }: { project: Project }) {
   return (
     <OptionsCard
       project={project}
-      title={hasProcess ? 'Deploy checks & limits' : 'Deploy checks'}
+      title={ownProcess ? 'Deploy checks & limits' : 'Deploy checks'}
       description="How a new release is checked, and how much is kept."
       collect={collect}
     >
@@ -304,13 +304,13 @@ export function LimitsCard({ project }: { project: Project }) {
             <div className="grid gap-4 sm:grid-cols-2">
               <NumberField
                 label="Health check tries"
-                hint={hasProcess ? 'The fewest tries when a health check path is set.' : 'Used when a health check path is set.'}
+                hint={ownProcess ? 'The fewest tries when a health check path is set.' : 'Used when a health check path is set.'}
                 value={healthTries}
                 onChange={change(setHealthTries)}
               />
               <NumberField label="Seconds between tries" value={healthIntervalSec} onChange={change(setHealthIntervalSec)} />
               <NumberField label="Releases to keep" hint="Older ones cannot be rolled back to." value={releasesToKeep} onChange={change(setReleasesToKeep)} />
-              {hasProcess && (
+              {ownProcess && (
                 <NumberField
                   label="Time to start (seconds)"
                   hint="The longest wait for a new release. The deploy goes on as soon as the app is up."
@@ -319,7 +319,7 @@ export function LimitsCard({ project }: { project: Project }) {
                 />
               )}
             </div>
-            {hasProcess && (
+            {ownProcess && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <NumberField
                   label="Memory limit (MB)"

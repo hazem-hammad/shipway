@@ -9,6 +9,8 @@ import { eq } from 'drizzle-orm';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Config } from '../config.js';
+import { PYTHON_MEDIA_DIR, PYTHON_START_CMD, VENV_BIN } from '../deploy/python.js';
+import { hasProcess } from '../lib/projecttype.js';
 import type { ShipwayDb } from '../db/index.js';
 import { databases, projects, workers } from '../db/schema.js';
 import { getSetting } from '../db/settings.js';
@@ -97,10 +99,6 @@ function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function isNodeLike(type: ProjectRow['type']): type is 'node' | 'nextjs' {
-  return type === 'node' || type === 'nextjs';
-}
-
 function getProjectOrThrow(db: ShipwayDb, projectId: number): ProjectRow {
   const project = db.select().from(projects).where(eq(projects.id, projectId)).get();
   if (!project) {
@@ -137,6 +135,11 @@ export function nodeBinDir(cfg: Config, nodeVersion: string): string {
  */
 export function phpBinDir(phpVersion: string): string {
   return `/opt/php/${phpVersion}/bin`;
+}
+
+/** Where a python project's live release has its packages. Follows `current`, so it is right after every deploy. */
+export function venvBinDir(cfg: Config, slug: string): string {
+  return path.join(cfg.appsDir, slug, 'current', VENV_BIN);
 }
 
 /**
@@ -199,6 +202,7 @@ function renderVhostContent(deps: ProvisionDeps, project: ProjectRow, domain: st
     publicDir: project.publicDir ?? '',
     phpVersion: project.phpVersion ?? undefined,
     port: project.port ?? undefined,
+    ...(project.type === 'python' && project.sharedPaths.includes(PYTHON_MEDIA_DIR) ? { sharedDirServed: PYTHON_MEDIA_DIR } : {}),
     certName,
     authEnabled: authIsActive(project),
     ...(project.defaultDomainMode === 'redirect' && main !== domain ? { redirectTo: main } : {}),
@@ -323,12 +327,11 @@ async function writeAppUnit(deps: ProvisionDeps, project: ProjectRow): Promise<v
   if (project.port === null) {
     throw new ProvisionError('app-unit', `Project "${project.slug}" (${project.type}) has no allocated port`);
   }
-  const nodeVersion = project.nodeVersion ?? '22';
   const content = renderAppUnit({
     slug: project.slug,
     appsDir: deps.cfg.appsDir,
-    nodeBin: nodeBinDir(deps.cfg, nodeVersion),
-    startCmd: project.startCmd ?? 'npm start',
+    nodeBin: project.type === 'python' ? venvBinDir(deps.cfg, project.slug) : nodeBinDir(deps.cfg, project.nodeVersion ?? '22'),
+    startCmd: project.startCmd ?? (project.type === 'python' ? PYTHON_START_CMD : 'npm start'),
     port: project.port,
     options: projectOptions(project),
     closedOff: project.previewOf !== null,
@@ -420,7 +423,7 @@ export async function provisionProject(deps: ProvisionDeps, projectId: number): 
   // rather than restoring anything (there's nothing to restore).
   await writeVhost(deps, project, domain, baseDomain, null);
 
-  if (isNodeLike(project.type)) {
+  if (hasProcess(project.type)) {
     await writeAppUnit(deps, project);
     await deps.sysops.unitAction('enable', unitNames.app(project.slug));
   }
@@ -447,7 +450,7 @@ export async function refreshProjectConfig(deps: ProvisionDeps, projectId: numbe
   const previousContent = renderVhostContent(deps, previous, domain, baseDomain);
   await writeVhost(deps, project, domain, baseDomain, previousContent);
 
-  if (isNodeLike(project.type)) {
+  if (hasProcess(project.type)) {
     await writeAppUnit(deps, project);
   }
 }
@@ -588,7 +591,7 @@ export async function deprovisionProject(deps: ProvisionDeps, projectId: number)
     }
   }
 
-  if (isNodeLike(project.type)) {
+  if (hasProcess(project.type)) {
     const unit = unitNames.app(project.slug);
     await attempt(() => deps.sysops.unitAction('stop', unit));
     await attempt(() => deps.sysops.unitAction('disable', unit));

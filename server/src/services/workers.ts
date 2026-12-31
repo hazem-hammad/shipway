@@ -6,7 +6,8 @@
  */
 import type { Config } from '../config.js';
 import type { projects, workers } from '../db/schema.js';
-import { nodeBinDir, phpBinDir } from './provisioner.js';
+import { isNode } from '../lib/projecttype.js';
+import { nodeBinDir, phpBinDir, venvBinDir } from './provisioner.js';
 import type { SysOps } from '../sysops/types.js';
 import { renderWorkerUnit, unitNames } from '../system/templates.js';
 
@@ -18,14 +19,11 @@ export interface WorkerDeps {
   cfg: Config;
 }
 
-function isNodeLike(type: ProjectRow['type']): type is 'node' | 'nextjs' {
-  return type === 'node' || type === 'nextjs';
-}
-
-/** `nodeBinDir` for node/nextjs projects, `phpBinDir` (the version-pinned `php` shim) for php
+/** `nodeBinDir` for node/nextjs projects, the live release's packages for python, `phpBinDir` (the version-pinned `php` shim) for php
  * projects with a `phpVersion` set, else `/usr/bin` (static projects have no worker binary to pin). */
 function pathPrefixFor(cfg: Config, project: ProjectRow): string {
-  if (isNodeLike(project.type)) {
+  if (project.type === 'python') return venvBinDir(cfg, project.slug);
+  if (isNode(project.type)) {
     return nodeBinDir(cfg, project.nodeVersion ?? '22');
   }
   if (project.type === 'php' && project.phpVersion) {

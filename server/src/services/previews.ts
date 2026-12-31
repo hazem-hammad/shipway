@@ -67,6 +67,7 @@ export function previewRefusal(project: Pick<ProjectRow, 'type' | 'repo' | 'repo
   if (project.type === 'php') {
     return 'PHP projects cannot have previews yet. All PHP sites on this server share one PHP service, so the code of a pull request could read the settings and files of every other project.';
   }
+  if (project.type === 'python') return 'Python projects cannot have previews yet.';
   return null;
 }
 

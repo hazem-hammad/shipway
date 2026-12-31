@@ -22,6 +22,7 @@ import type { SysOps, UnitState } from '../sysops/types.js';
 import { unitNames } from '../system/templates.js';
 import { mainHost, type ProjectRow } from './addresses.js';
 import { sendProjectAlert, type AlertDeps } from './projectalert.js';
+import { hasProcess } from '../lib/projecttype.js';
 import { isHere } from './runtime.js';
 import { workerInstances } from './workers.js';
 
@@ -270,7 +271,7 @@ export function startProjectWatch(deps: ProjectWatchDeps): ProjectWatchHandle {
     const parts = new Map<number, Map<string, string[]>>();
     for (const project of here) {
       const own = new Map<string, string[]>();
-      if (project.type === 'node' || project.type === 'nextjs') own.set('app', [unitNames.app(project.slug)]);
+      if (hasProcess(project.type)) own.set('app', [unitNames.app(project.slug)]);
       for (const worker of workerRows.filter((row) => row.projectId === project.id)) {
         own.set(`worker:${worker.name}`, workerInstances(project.slug, worker.name, worker.processes));
       }

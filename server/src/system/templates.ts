@@ -134,11 +134,13 @@ export const unitNames = {
 export interface VhostInput {
   slug: string;
   domain: string; // myapp.intcore.dev
-  type: 'php' | 'node' | 'nextjs' | 'static';
+  type: 'php' | 'node' | 'nextjs' | 'python' | 'static';
   appsDir: string;
   publicDir: string; // '' -> root of release
   phpVersion?: string;
   port?: number;
+  /** Shared folder nginx serves at the address of the same name, for an app that does not serve its own uploads. */
+  sharedDirServed?: string;
   certName: string; // e.g. 'intcore.dev' -> /etc/letsencrypt/live/<certName>/
   /** When true, the https server block gets `auth_basic` pointed at this project's htpasswd file. */
   authEnabled?: boolean;
@@ -202,9 +204,25 @@ function phpBody(root: string, phpVersion: string, options: ProjectOptions): str
   ].join('\n');
 }
 
-function proxyBody(port: number, options: ProjectOptions): string {
+/** What people uploaded, straight from the shared folder: Django does not serve it outside of development. */
+function sharedDirLocation(i: VhostInput): string[] {
+  if (i.sharedDirServed === undefined) return [];
+  if (!isValidSharedPaths([i.sharedDirServed])) throw new Error(`Invalid shared folder: "${i.sharedDirServed}"`);
+  return [
+    `    location ^~ /${i.sharedDirServed}/ {`,
+    `        alias ${i.appsDir}/${i.slug}/shared/${i.sharedDirServed}/;`,
+    `        location ~ /\\. {`,
+    `            deny all;`,
+    `        }`,
+    `    }`,
+    ``,
+  ];
+}
+
+function proxyBody(port: number, options: ProjectOptions, before: string[] = []): string {
   const timeout = options.requestTimeoutSec ?? 120;
   return [
+    ...before,
     `    location / {`,
     `        proxy_pass http://127.0.0.1:${port};`,
     `        proxy_set_header Upgrade $http_upgrade;`,
@@ -239,11 +257,12 @@ function vhostBody(i: VhostInput, root: string, options: ProjectOptions): string
       return phpBody(root, i.phpVersion, options);
     case 'node':
     case 'nextjs':
+    case 'python':
       if (i.port === undefined) {
         throw new Error(`Missing port for ${i.type} vhost`);
       }
       assertPort(i.port);
-      return proxyBody(i.port, options);
+      return proxyBody(i.port, options, sharedDirLocation(i));
     case 'static':
       return staticBody(root, options);
   }
@@ -443,7 +462,7 @@ export function renderDefaultVhost(certName: string): string {
 export interface AppUnitInput {
   slug: string;
   appsDir: string;
-  nodeBin: string; // /opt/node/22/bin
+  nodeBin: string; // first on the PATH: /opt/node/22/bin, or a python release's .venv/bin
   startCmd: string;
   port: number;
   options?: Pick<ProjectOptions, 'memoryMaxMb' | 'cpuQuotaPct' | 'stopTimeoutSec'>;

@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  hasProcess,
   ApiError,
   createDatabase,
   createProject,
@@ -78,8 +79,9 @@ import {
   upsertEnvVars,
 } from '../../../server/src/deploy/laravel.js';
 import { NODE_BUILD_CMD, NODE_INSTALL_CMD, NODE_START_CMD } from '../../../server/src/deploy/node.js';
+import { PYTHON_BUILD_CMD, PYTHON_INSTALL_CMD, PYTHON_START_CMD } from '../../../server/src/deploy/python.js';
 import { IDENTIFIER_RE, connectionEnv, isReservedDbName, type DbEngine } from '../../../server/src/services/dbconn.js';
-import { NextjsIcon, NodeIcon, PhpIcon, StaticIcon, type BrandIconProps } from '../components/BrandIcons';
+import { NextjsIcon, NodeIcon, PhpIcon, PythonIcon, StaticIcon, type BrandIconProps } from '../components/BrandIcons';
 import {
   Badge,
   type BadgeTone,
@@ -157,10 +159,11 @@ const TYPE_OPTIONS: TypeOption[] = [
   { value: 'php', label: 'PHP', blurb: 'Laravel, Symfony, WordPress', Icon: PhpIcon },
   { value: 'node', label: 'Node.js', blurb: 'Express, Fastify, custom servers', Icon: NodeIcon },
   { value: 'nextjs', label: 'Next.js', blurb: 'React apps with SSR', Icon: NextjsIcon },
+  { value: 'python', label: 'Python', blurb: 'Django, Flask, FastAPI', Icon: PythonIcon },
   { value: 'static', label: 'Static', blurb: 'Plain HTML, or a pre-built site', Icon: StaticIcon },
 ];
 
-const TYPE_LABEL: Record<ProjectType, string> = { php: 'PHP', node: 'Node.js', nextjs: 'Next.js', static: 'Static' };
+const TYPE_LABEL: Record<ProjectType, string> = { php: 'PHP', node: 'Node.js', nextjs: 'Next.js', python: 'Python', static: 'Static' };
 
 interface TypeDefaults {
   installCmd: string;
@@ -188,6 +191,7 @@ const TYPE_DEFAULTS: Record<ProjectType, TypeDefaults> = {
   },
   node: { installCmd: NODE_INSTALL_CMD, buildCmd: NODE_BUILD_CMD, startCmd: NODE_START_CMD, publicDir: '', preDeployScript: '', postDeployScript: '' },
   nextjs: { installCmd: NODE_INSTALL_CMD, buildCmd: NODE_BUILD_CMD, startCmd: NODE_START_CMD, publicDir: '', preDeployScript: '', postDeployScript: '' },
+  python: { installCmd: PYTHON_INSTALL_CMD, buildCmd: PYTHON_BUILD_CMD, startCmd: PYTHON_START_CMD, publicDir: '', preDeployScript: '', postDeployScript: '' },
   static: { installCmd: '', buildCmd: '', startCmd: '', publicDir: '', preDeployScript: '', postDeployScript: '' },
 };
 
@@ -934,7 +938,8 @@ export default function ProjectNewPage() {
       healthCheckPath: healthCheckPath.trim() === '' ? null : healthCheckPath.trim(),
       ...(showPublicDir ? { publicDir } : {}),
       ...(type === 'php' ? { phpVersion } : {}),
-      ...(isNodeLike ? { nodeVersion, startCmd } : {}),
+      ...(isNodeLike ? { nodeVersion } : {}),
+      ...(hasProcess(type) ? { startCmd } : {}),
       folderId,
       baseDomainId,
     };
@@ -1196,7 +1201,8 @@ export default function ProjectNewPage() {
             installCmd={installCmd}
             buildCmd={buildCmd}
             startCmd={startCmd}
-            isNodeLike={isNodeLike}
+            hasStartCmd={hasProcess(type)}
+            startHint={type === 'python' ? PYTHON_START_HINT : undefined}
             showPublicDir={showPublicDir}
             publicDir={publicDir}
             publicDirIssue={publicDirIssue}
@@ -1496,7 +1502,7 @@ function SourceChip({ source, onChange }: { source: Source | null; onChange: () 
 
 function FrameworkTiles({ type, onChange }: { type: ProjectType; onChange: (type: ProjectType) => void }) {
   return (
-    <div role="radiogroup" aria-label="Framework" className="grid grid-cols-2 gap-3 min-[640px]:grid-cols-4">
+    <div role="radiogroup" aria-label="Framework" className="grid grid-cols-2 gap-3 min-[640px]:grid-cols-3 min-[1280px]:grid-cols-5">
       {TYPE_OPTIONS.map((option) => {
         const selected = type === option.value;
         const Icon = option.Icon;
@@ -1523,11 +1529,15 @@ function FrameworkTiles({ type, onChange }: { type: ProjectType; onChange: (type
   );
 }
 
+const PYTHON_START_HINT =
+  'Replace config with the folder that holds wsgi.py. gunicorn must be in the requirements file, and the app must listen on $PORT.';
+
 function DeployConfigDetails({
   installCmd,
   buildCmd,
   startCmd,
-  isNodeLike,
+  hasStartCmd,
+  startHint,
   showPublicDir,
   publicDir,
   publicDirIssue,
@@ -1540,7 +1550,8 @@ function DeployConfigDetails({
   installCmd: string;
   buildCmd: string;
   startCmd: string;
-  isNodeLike: boolean;
+  hasStartCmd: boolean;
+  startHint?: string;
   showPublicDir: boolean;
   publicDir: string;
   publicDirIssue: string | null;
@@ -1569,8 +1580,8 @@ function DeployConfigDetails({
         <Field label="Build command">
           <Input mono value={buildCmd} onChange={(event) => onBuildCmd(event.target.value)} />
         </Field>
-        {isNodeLike && (
-          <Field label="Start command">
+        {hasStartCmd && (
+          <Field label="Start command" hint={startHint}>
             <Input mono value={startCmd} onChange={(event) => onStartCmd(event.target.value)} />
           </Field>
         )}
